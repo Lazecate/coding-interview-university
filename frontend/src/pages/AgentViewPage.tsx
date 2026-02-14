@@ -1,0 +1,501 @@
+/**
+ * Agent 独立访问页面
+ * 支持 ChatBox 和 InputOnly 两种交互方式
+ * 支持历史对话和新建对话
+ */
+import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { Spin, Typography, Alert, Button, Space, theme, Drawer, List, Empty, Popconfirm, Input, message } from 'antd';
+import { ArrowLeftOutlined, HistoryOutlined, PlusOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { agentApi, sessionApi } from '../api';
+import { ChatBox } from '../components/chat';
+import httpClient from '../api/client';
+import type { Agent, Message, AgentState, AgentUIConfig, Session } from '../types';
+import type { UploadFile } from 'antd/es/upload/interface';
+
+const { Title, Text } = Typography;
+const { useToken } = theme;
+
+interface Conversation {
+  id: string;
+  agentId: string;
+  title: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  sessions?: { id: string; createdAt: string }[];
+}
+
+interface LLMProvider {
+  id: string;
+  name: string;
+  type: string;
+  baseUrl: string;
+  models: string[];
+  defaultModel?: string;
+}
+
+export const AgentViewPage: React.FC = () => {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { token } = useToken();
+  const queryClient = useQueryClient();
+  
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [streamingContent, setStreamingContent] = useState('');
+  const [agentState, setAgentState] = useState<AgentState>({ status: 'idle' });
+  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState<string | null>(null);
+  const [newTitle, setNewTitle] = useState('');
+
+  const { data: agent, isLoading, error } = useQuery<Agent | null>({
+    queryKey: ['agent', id],
+    queryFn: async () => {
+      if (!id) return null;
+      const response = await agentApi.get(id);
+      return response.data;
+    },
+    enabled: !!id,
+    refetchOnMount: 'always',
+  });
+
+  const { data: llmProviders = [] } = useQuery<LLMProvider[]>({
+    queryKey: ['llm-providers'],
+    queryFn: async () => {
+      const response = await httpClient.get<LLMProvider[]>('/api/llm-providers');
+      return response.data;
+    },
+  });
+
+  const { data: conversations = [], isLoading: conversationsLoading } = useQuery<Conversation[]>({
+    queryKey: ['conversations', id],
+    queryFn: async () => {
+      const response = await httpClient.get<Conversation[]>(`/api/conversations?agentId=${id}`);
+      return response.data;
+    },
+    enabled: !!id && historyDrawerOpen,
+  });
+
+  const createConversationMutation = useMutation({
+    mutationFn: async () => {
+      const response = await httpClient.post<Conversation>('/api/conversations', {
+        agentId: id,
+      });
+      return response.data;
+    },
+    onSuccess: (conversation) => {
+      queryClient.invalidateQueries({ queryKey: ['conversations', id] });
+      setConversationId(conversation.id);
+      setMessages([]);
+      setSessionId(null);
+      setHistoryDrawerOpen(false);
+    },
+  });
+
+  const deleteConversationMutation = useMutation({
+    mutationFn: (convId: string) => httpClient.delete(`/api/conversations/${convId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['conversations', id] });
+      if (conversationId) {
+        setConversationId(null);
+        setSessionId(null);
+        setMessages([]);
+      }
+    },
+  });
+
+  const updateTitleMutation = useMutation({
+    mutationFn: ({ convId, title }: { convId: string; title: string }) =>
+      httpClient.put(`/api/conversations/${convId}`, { title }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['conversations', id] });
+      setEditingTitle(null);
+    },
+  });
+
+  useEffect(() => {
+    if (agent && !conversationId) {
+      createConversationMutation.mutate();
+    }
+  }, [agent, conversationId]);
+
+  useEffect(() => {
+    if (conversationId && !sessionId) {
+      createSession();
+    }
+  }, [conversationId, sessionId]);
+
+  const createSession = async () => {
+    if (!agent || !conversationId) return;
+    
+    try {
+      const response = await sessionApi.create({
+        agentId: agent.id,
+        context: {},
+        conversationId,
+      });
+      setSessionId(response.data.id);
+    } catch (err) {
+      console.error('Failed to create session:', err);
+    }
+  };
+
+  const loadConversation = async (conversation: Conversation) => {
+    setConversationId(conversation.id);
+    setHistoryDrawerOpen(false);
+    setSessionId(null);
+    
+    try {
+      const response = await httpClient.get<{ items: Message[] }>(`/api/conversations/${conversation.id}/messages`);
+      setMessages(response.data.items || []);
+    } catch {
+      const response = await httpClient.get<Session[]>(`/api/sessions?conversationId=${conversation.id}`);
+      if (response.data && response.data.length > 0) {
+        const latestSession = response.data[0];
+        const messagesResponse = await httpClient.get<{ items: Message[] }>(`/api/sessions/${latestSession.id}/messages`);
+        setMessages(messagesResponse.data.items || []);
+      } else {
+        setMessages([]);
+      }
+    }
+  };
+
+  const handleNewConversation = useCallback(() => {
+    setMessages([]);
+    setConversationId(null);
+    setSessionId(null);
+    setAgentState({ status: 'idle' });
+    setStreamingContent('');
+  }, []);
+
+  const handleSendMessage = useCallback(async (content: string, files?: UploadFile[]) => {
+    if (!sessionId) {
+      message.error('会话未就绪，请稍后重试');
+      return;
+    }
+    
+    const userMessage: Message = {
+      id: `temp-${Date.now()}`,
+      role: 'user',
+      content: files && files.length > 0 
+        ? `${content}\n\n[附件: ${files.map(f => f.name).join(', ')}]`
+        : content,
+      timestamp: new Date(),
+    };
+    
+    setMessages(prev => [...prev, userMessage]);
+    setAgentState({ status: 'streaming' });
+    setStreamingContent('');
+    
+    try {
+      const response = await fetch(`/api/sessions/${sessionId}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+        },
+        body: JSON.stringify({ 
+          content, 
+          stream: true,
+          files: files?.map(f => ({
+            name: f.name,
+            type: f.type,
+            size: f.size,
+          })),
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `HTTP ${response.status}`);
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('No response body');
+      }
+
+      const decoder = new TextDecoder();
+      let fullContent = '';
+      let messageId = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value, { stream: true });
+        const lines = chunk.split('\n');
+
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              
+              if (data.error) {
+                throw new Error(data.error);
+              }
+
+              if (data.delta) {
+                fullContent += data.delta;
+                setStreamingContent(fullContent);
+              }
+
+              if (data.isFinal && data.messageId) {
+                messageId = data.messageId;
+              }
+            } catch (parseError) {
+              console.warn('Failed to parse SSE data:', line);
+            }
+          }
+        }
+      }
+
+      const assistantMessage: Message = {
+        id: messageId || `msg-${Date.now()}`,
+        role: 'agent',
+        content: fullContent,
+        timestamp: new Date(),
+      };
+      
+      setMessages(prev => [...prev, assistantMessage]);
+      setStreamingContent('');
+      setAgentState({ status: 'idle' });
+
+      if (conversationId && messages.length === 0) {
+        await httpClient.post(`/api/conversations/${conversationId}/generate-title`, {});
+        queryClient.invalidateQueries({ queryKey: ['conversations', id] });
+      }
+    } catch (err) {
+      console.error('Send message error:', err);
+      setAgentState({ status: 'error', message: (err as Error).message || '发送失败' });
+      setStreamingContent('');
+    }
+  }, [sessionId, conversationId, messages.length, id, queryClient]);
+
+  const handleCancel = useCallback(() => {
+    setAgentState({ status: 'idle' });
+    setStreamingContent('');
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    setAgentState({ status: 'idle' });
+  }, []);
+
+  if (isLoading) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
+        <Spin size="large" />
+      </div>
+    );
+  }
+
+  if (error || !agent) {
+    return (
+      <div style={{ padding: 24 }}>
+        <Alert
+          type="error"
+          message="Agent 不存在"
+          description="未找到指定的 Agent，请检查链接是否正确"
+          action={
+            <Button onClick={() => navigate('/agents')}>
+              返回列表
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const adapter = agent.config?.ui?.adapter || 'chatbox';
+  const uiConfig: AgentUIConfig = agent.config?.ui || {
+    adapter: 'chatbox',
+    theme: 'auto',
+    showTitle: true,
+    showStatus: true,
+    allowRetry: true,
+    allowRegenerate: true,
+  };
+  const provider = llmProviders.find(p => p.id === agent.config?.model?.provider);
+  const welcomeMessage = uiConfig.welcomeMessage || `你好！我是 ${agent.name}，有什么可以帮助你的吗？`;
+
+  if (adapter === 'api' || adapter === 'autonomous') {
+    return (
+      <div style={{ padding: 24, maxWidth: 600, margin: '0 auto' }}>
+        <Alert
+          type="info"
+          message="此 Agent 不支持前端访问"
+          description={`该 Agent 的交互方式为 ${adapter === 'api' ? 'API 调用' : '自动运行'}，请通过 API 访问`}
+          action={
+            <Button onClick={() => navigate('/agents')}>
+              返回列表
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const displayMessages = messages.length === 0 && !streamingContent
+    ? [{ id: 'welcome', role: 'agent' as const, content: welcomeMessage, timestamp: new Date() }]
+    : messages;
+
+  return (
+    <div style={{ 
+      height: '100vh', 
+      display: 'flex', 
+      flexDirection: 'column',
+      background: token.colorBgContainer,
+    }}>
+      <div style={{ 
+        padding: '12px 16px', 
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+      }}>
+        <Space>
+          <Button 
+            type="text" 
+            icon={<ArrowLeftOutlined />} 
+            onClick={() => navigate('/agents')}
+          />
+          {uiConfig.showTitle !== false && (
+            <>
+              <Title level={5} style={{ margin: 0 }}>{agent.name}</Title>
+              {provider && (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {provider.name} / {agent.config?.model?.modelId}
+                </Text>
+              )}
+            </>
+          )}
+        </Space>
+        <Space>
+          <Button 
+            type="text" 
+            icon={<HistoryOutlined />} 
+            onClick={() => setHistoryDrawerOpen(true)}
+            title="历史对话"
+          >
+            历史
+          </Button>
+          <Button 
+            type="text" 
+            icon={<PlusOutlined />} 
+            onClick={handleNewConversation}
+            title="新对话"
+          >
+            新对话
+          </Button>
+        </Space>
+      </div>
+      
+      <div style={{ flex: 1, overflow: 'hidden' }}>
+        <ChatBox
+          messages={displayMessages}
+          onSendMessage={handleSendMessage}
+          onCancel={handleCancel}
+          onRetry={handleRetry}
+          loading={agentState.status === 'streaming'}
+          streamingContent={streamingContent}
+          state={agentState}
+          placeholder={uiConfig.inputPlaceholder || '输入消息...'}
+          fileUpload={{
+            enabled: (agent.config?.capabilities?.allowedTools?.length ?? 0) > 0,
+            accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.gif',
+            maxSize: 10,
+            multiple: true,
+          }}
+        />
+      </div>
+
+      <Drawer
+        title="历史对话"
+        open={historyDrawerOpen}
+        onClose={() => setHistoryDrawerOpen(false)}
+        width={400}
+      >
+        <Button 
+          type="dashed" 
+          block 
+          icon={<PlusOutlined />}
+          onClick={handleNewConversation}
+          style={{ marginBottom: 16 }}
+        >
+          开始新对话
+        </Button>
+
+        <List
+          loading={conversationsLoading}
+          dataSource={conversations}
+          renderItem={(conversation) => (
+            <List.Item
+              actions={[
+                <Button
+                  key="edit"
+                  type="text"
+                  size="small"
+                  icon={<EditOutlined />}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingTitle(conversation.id);
+                    setNewTitle(conversation.title || '');
+                  }}
+                />,
+                <Popconfirm
+                  key="delete"
+                  title="确定删除此对话？"
+                  onConfirm={(e) => {
+                    e?.stopPropagation();
+                    deleteConversationMutation.mutate(conversation.id);
+                  }}
+                >
+                  <Button 
+                    type="text" 
+                    danger 
+                    size="small"
+                    icon={<DeleteOutlined />}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </Popconfirm>,
+              ]}
+              onClick={() => loadConversation(conversation)}
+              style={{ cursor: 'pointer' }}
+            >
+              <List.Item.Meta
+                title={
+                  editingTitle === conversation.id ? (
+                    <Space onClick={(e) => e.stopPropagation()}>
+                      <Input
+                        value={newTitle}
+                        onChange={(e) => setNewTitle(e.target.value)}
+                        style={{ width: 150 }}
+                        size="small"
+                      />
+                      <Button
+                        size="small"
+                        type="primary"
+                        onClick={() => updateTitleMutation.mutate({ convId: conversation.id, title: newTitle })}
+                      >
+                        保存
+                      </Button>
+                    </Space>
+                  ) : (
+                    conversation.title || '新对话'
+                  )
+                }
+                description={new Date(conversation.updatedAt).toLocaleString()}
+              />
+            </List.Item>
+          )}
+          locale={{ emptyText: <Empty description="暂无历史对话" /> }}
+        />
+      </Drawer>
+    </div>
+  );
+};
+
+export default AgentViewPage;

@@ -1,0 +1,142 @@
+{
+  "template_name": "Company Product Presentation",
+  "description": "PPT template based on Anthropic brand guidelines for company product showcase",
+  "version": "1.0",
+  "based_on": "brand-guidelines",
+  "color_scheme": {
+    "primary": {
+      "background": "#faf9f5",
+      "text": "#141413",
+      "accent": "#6b46c1"
+    },
+    "slides": {
+      "title": {
+        "background": "#faf9f5",
+        "title_text": "#141413",
+        "subtitle_text": "#6b46c1",
+        "footer": "#141413"
+      },
+      "content": {
+        "background": "#faf9f5",
+        "heading": "#141413",
+        "body": "#141413",
+        "bullet_points": "#141413",
+        "accent": "#3182ce"
+      },
+      "section_header": {
+        "background": "#6b46c1",
+        "text": "#faf9f5"
+      },
+      "product_showcase": {
+        "background": "#faf9f5",
+        "product_name": "#141413",
+        "product_description": "#141413",
+        "highlight": "#38a169"
+      },
+      "data_visualization": {
+        "background": "#faf9f5",
+        "chart_title": "#141413",
+        "chart_labels": "#141413",
+        "chart_colors": ["#6b46c1", "#3182ce", "#38a169", "#d69e2e", "#e53e3e"],
+        "grid_lines": "#e2e8f0"
+      },
+      "comparison": {
+        "background": "#faf9f5",
+        "feature_name": "#141413",
+        "positive": "#38a169",
+        "neutral": "#d69e2e",
+        "negative": "#e53e3e"
+      },
+      "conclusion": {
+        "background": "#141413",
+        "text": "#faf9f5",
+        "cta_button": "#6b46c1"
+      }
+    }
+  },
+  "typography": {
+    "font_family": {
+      "headings": "Poppins",
+      "body": "Lora"
+    },
+    "font_sizes": {
+      "slide_title": "48px",
+      "subtitle": "24px",
+      "section_header": "36px",
+      "content_heading": "28px",
+      "body_text": "18px",
+      "bullet_points": "18px",
+      "product_name": "32px",
+      "product_description": "18px",
+      "chart_title": "24px",
+      "chart_labels": "16px",
+      "footer": "14px"
+    },
+    "font_weights": {
+      "headings": "bold",
+      "subheadings": "600",
+      "body": "normal"
+    }
+  },
+  "slide_layouts": {
+    "title_slide": {
+      "elements": ["title", "subtitle", "company_logo", "date"]
+    },
+    "content_slide": {
+      "elements": ["heading", "body_text", "bullet_points", "image"]
+    },
+    "product_slide": {
+      "elements": ["product_name", "product_image", "product_description", "key_features"]
+    },
+    "chart_slide": {
+      "elements": ["chart_title", "chart", "chart_description"]
+    },
+    "comparison_slide": {
+      "elements": ["comparison_title", "comparison_table", "key_differences"]
+    },
+    "conclusion_slide": {
+      "elements": ["conclusion_title", "summary_points", "cta_button", "contact_info"]
+    }
+  },
+  "design_guidelines": {
+    "spacing": {
+      "margin": "20px",
+      "padding": "15px",
+      "line_spacing": "1.5"
+    },
+    "image_style": {
+      "border_radius": "8px",
+      "shadow": "0 2px 8px rgba(0, 0, 0, 0.1)"
+    },
+    "animation": {
+      "entrance": "fade_in",
+      "emphasis": "pulse",
+      "exit": "fade_out"
+    },
+    "accessibility": {
+      "color_contrast": "4.5:1",
+      "font_size_min": "16px",
+      "alt_text_required": true
+    }
+  },
+  "usage_examples": [
+    {
+      "slide_type": "title_slide",
+      "description": "Company product launch presentation",
+      "example_content": {
+        "title": "Product Name Launch",
+        "subtitle": "Revolutionizing the industry with innovative features",
+        "date": "2026-01-19"
+      }
+    },
+    {
+      "slide_type": "product_slide",
+      "description": "Product showcase with key features",
+      "example_content": {
+        "product_name": "Product Feature",
+        "product_description": "This feature solves critical customer problems with advanced technology.",
+        "key_features": ["Feature 1: High performance", "Feature 2: Easy to use", "Feature 3: Cost effective"]
+      }
+    }
+  ]
+}

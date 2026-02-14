@@ -1,0 +1,22 @@
+{
+  "primary_colors": {
+    "black": "#141413",
+    "white": "#faf9f5"
+  },
+  "accent_colors": {
+    "purple": "#6b46c1",
+    "blue": "#3182ce",
+    "green": "#38a169",
+    "yellow": "#d69e2e",
+    "red": "#e53e3e"
+  },
+  "typography": {
+    "primary_font": "Poppins",
+    "secondary_font": "Lora",
+    "font_sizes": {
+      "h1": "32px",
+      "h2": "24px",
+      "body": "16px"
+    }
+  }
+}

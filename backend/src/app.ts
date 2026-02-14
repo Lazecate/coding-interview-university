@@ -1,0 +1,47 @@
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import { agentRoutes } from './api/routes/agent.js';
+import { sessionRoutes } from './api/routes/session.js';
+import { toolRoutes } from './api/routes/tool.js';
+import { skillRoutes } from './api/routes/skill.js';
+import { llmProviderRoutes } from './api/routes/llm-provider.js';
+import { conversationRoutes } from './api/routes/conversation.js';
+import { fileRoutes } from './api/routes/file.js';
+import { toolCreatorRoutes } from './api/routes/tool-creator.js';
+import { registerBuiltinTools } from './executors/builtin/index.js';
+
+/**
+ * 创建 Fastify 应用实例
+ */
+export async function createApp() {
+  const app = Fastify({
+    logger: {
+      level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
+    },
+  });
+
+  await app.register(cors, {
+    origin: true,
+  });
+
+  app.get('/health', async () => {
+    return {
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      version: process.env.npm_package_version || '0.1.0',
+    };
+  });
+
+  await app.register(agentRoutes);
+  await app.register(sessionRoutes);
+  await app.register(toolRoutes);
+  await app.register(skillRoutes);
+  await app.register(llmProviderRoutes);
+  await app.register(conversationRoutes);
+  await app.register(fileRoutes);
+  await app.register(toolCreatorRoutes);
+
+  registerBuiltinTools();
+
+  return app;
+}

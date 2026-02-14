@@ -1,0 +1,154 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Agent {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   // chat, tool, skill
+  description String?
+  config      Json     // Agent 配置（模型、能力等）
+  status      String   @default("active") // active, suspended, terminated
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  conversations Conversation[]
+  sessions      Session[]
+  executions    Execution[]
+
+  @@map("agents")
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id])
+  title     String?  // 对话标题，从首条消息自动生成
+  status    String   @default("active") // active, archived
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sessions Session[]
+
+  @@map("conversations")
+}
+
+model Skill {
+  id          String   @id @default(cuid())
+  name        String
+  version     String   @default("1.0.0")
+  description String?
+  config      Json     // Skill 配置（输入输出schema、workflows等）
+  status      String   @default("active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  executions  Execution[]
+
+  @@map("skills")
+}
+
+model Tool {
+  id          String   @id @default(cuid())
+  name        String
+  version     String   @default("1.0.0")
+  description String?
+  category    String   // data, compute, integration, system
+  config      Json     // Tool 配置（输入输出schema、执行配置等）
+  status      String   @default("active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  executions  Execution[]
+
+  @@map("tools")
+}
+
+model Session {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  agentId        String
+  agent          Agent    @relation(fields: [agentId], references: [id])
+  context        Json?    // 会话上下文
+  status         String   @default("active") // active, ended
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  messages    Message[]
+  executions  Execution[]
+
+  @@map("sessions")
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  sessionId String
+  session   Session  @relation(fields: [sessionId], references: [id])
+  role      String   // user, agent, system
+  content   String   @db.Text
+  metadata  Json?    // 消息元数据（tokens、latency等）
+  createdAt DateTime @default(now())
+
+  @@map("messages")
+}
+
+model Execution {
+  id        String   @id @default(cuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id])
+  sessionId String?
+  session   Session? @relation(fields: [sessionId], references: [id])
+  skillId   String?
+  skill     Skill?   @relation(fields: [skillId], references: [id])
+  toolId    String?
+  tool      Tool?    @relation(fields: [toolId], references: [id])
+
+  type      String   // skill, tool, workflow
+  input     Json
+  output    Json?
+  status    String   @default("pending") // pending, running, completed, failed
+  error     String?  @db.Text
+  duration  Int?     // 执行时长（毫秒）
+  createdAt DateTime @default(now())
+  endedAt   DateTime?
+
+  @@map("executions")
+}
+
+model LLMProvider {
+  id                    String   @id @default(cuid())
+  name                  String
+  type                  String   // openai, anthropic, ollama, azure, siliconflow, zhipu, custom
+  baseUrl               String
+  apiKey                String?
+  models                Json     // 对话模型列表
+  embeddingModels       Json     // 嵌入模型列表
+  defaultModel          String?
+  defaultEmbeddingModel String?
+  maxTokens             Int      @default(4096)
+  temperature           Float    @default(0.7)
+  timeout               Int      @default(30000)
+  ollamaConfig          Json?    // Ollama 专用配置
+  providerConfig        Json?    // 其他提供商专用配置
+  isDefault             Boolean  @default(false)
+  status                String   @default("active") // active, inactive
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@map("llm_providers")
+}
+
+model SystemConfig {
+  key       String   @id
+  value     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("system_configs")
+}

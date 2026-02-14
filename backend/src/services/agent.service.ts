@@ -1,0 +1,215 @@
+import { prisma } from '../config/database.js';
+import type {
+  AgentType,
+  AgentStatus,
+  CreateAgentRequest,
+  UpdateAgentRequest,
+  AgentConfig,
+} from '../models/agent.types.js';
+import { SYSTEM_AGENTS, isSystemAgent, getSystemAgent } from './system-agents.js';
+
+/**
+ * Agent Service
+ * 管理 Agent 实例的 CRUD 操作
+ */
+export class AgentService {
+  /**
+   * 创建 Agent
+   */
+  async create(data: CreateAgentRequest) {
+    return prisma.agent.create({
+      data: {
+        name: data.name,
+        type: data.type,
+        description: data.description,
+        config: data.config as any,
+        status: 'created',
+      },
+    });
+  }
+
+  /**
+   * 获取单个 Agent
+   */
+  async getById(id: string) {
+    if (isSystemAgent(id)) {
+      const systemAgent = getSystemAgent(id);
+      if (!systemAgent) return null;
+      
+      const savedConfig = await this.getSystemAgentModelConfig(id);
+      
+      return {
+        id: systemAgent.id,
+        name: systemAgent.name,
+        type: 'tool' as AgentType,
+        description: systemAgent.description,
+        config: {
+          ...systemAgent.config,
+          model: savedConfig || systemAgent.config.model,
+        },
+        status: 'active' as AgentStatus,
+        isSystem: true,
+        editable: systemAgent.editable,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+    }
+    
+    return prisma.agent.findUnique({
+      where: { id },
+    });
+  }
+
+  /**
+   * 获取 Agent 列表（包含系统 Agent）
+   */
+  async list(options?: {
+    type?: AgentType;
+    status?: AgentStatus;
+    skip?: number;
+    take?: number;
+    includeSystem?: boolean;
+  }) {
+    const where: any = {};
+    if (options?.type) where.type = options.type;
+    if (options?.status) where.status = options.status;
+
+    const [items, total] = await Promise.all([
+      prisma.agent.findMany({
+        where,
+        skip: options?.skip,
+        take: options?.take,
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.agent.count({ where }),
+    ]);
+
+    const systemAgents = options?.includeSystem !== false 
+      ? await Promise.all(SYSTEM_AGENTS.map(async (sa) => {
+          const savedConfig = await this.getSystemAgentModelConfig(sa.id);
+          return {
+            id: sa.id,
+            name: sa.name,
+            type: 'tool' as AgentType,
+            description: sa.description,
+            config: {
+              ...sa.config,
+              model: savedConfig || sa.config.model,
+            },
+            status: 'active' as AgentStatus,
+            isSystem: true,
+            editable: sa.editable,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+        }))
+      : [];
+
+    return { 
+      items: [...systemAgents, ...items], 
+      total: total + systemAgents.length 
+    };
+  }
+
+  /**
+   * 更新 Agent
+   */
+  async update(id: string, data: UpdateAgentRequest) {
+    if (isSystemAgent(id)) {
+      const systemAgent = getSystemAgent(id);
+      if (!systemAgent) {
+        throw new Error('System agent not found');
+      }
+
+      if (data.config?.model && systemAgent.editable.model) {
+        await this.saveSystemAgentModelConfig(id, data.config.model);
+      }
+      
+      return this.getById(id);
+    }
+
+    const updateData: any = {};
+    if (data.name !== undefined) updateData.name = data.name;
+    if (data.description !== undefined) updateData.description = data.description;
+    if (data.config !== undefined) updateData.config = data.config as any;
+    if (data.status !== undefined) updateData.status = data.status;
+
+    return prisma.agent.update({
+      where: { id },
+      data: updateData,
+    });
+  }
+
+  /**
+   * 删除 Agent
+   */
+  async delete(id: string) {
+    if (isSystemAgent(id)) {
+      throw new Error('Cannot delete system agent');
+    }
+    
+    return prisma.agent.delete({
+      where: { id },
+    });
+  }
+
+  /**
+   * 更新 Agent 状态
+   */
+  async updateStatus(id: string, status: AgentStatus) {
+    if (isSystemAgent(id)) {
+      throw new Error('Cannot update system agent status');
+    }
+    
+    return prisma.agent.update({
+      where: { id },
+      data: { status },
+    });
+  }
+
+  /**
+   * 获取 Agent 配置
+   */
+  async getConfig(id: string): Promise<AgentConfig | null> {
+    const agent = await this.getById(id);
+    if (!agent) return null;
+    return agent.config as unknown as AgentConfig;
+  }
+
+  /**
+   * 检查 Agent 是否可用
+   */
+  async isAvailable(id: string): Promise<boolean> {
+    if (isSystemAgent(id)) {
+      return true;
+    }
+    
+    const agent = await this.getById(id);
+    return agent?.status === 'active' || agent?.status === 'created';
+  }
+
+  /**
+   * 保存系统 Agent 的模型配置
+   */
+  private async saveSystemAgentModelConfig(id: string, modelConfig: AgentConfig['model']): Promise<void> {
+    const key = `system_agent_model_${id}`;
+    await prisma.systemConfig.upsert({
+      where: { key },
+      create: { key, value: modelConfig as any },
+      update: { value: modelConfig as any },
+    });
+  }
+
+  /**
+   * 获取系统 Agent 的模型配置
+   */
+  private async getSystemAgentModelConfig(id: string): Promise<AgentConfig['model'] | null> {
+    const key = `system_agent_model_${id}`;
+    const config = await prisma.systemConfig.findUnique({
+      where: { key },
+    });
+    return config?.value as AgentConfig['model'] | null;
+  }
+}
+
+export const agentService = new AgentService();

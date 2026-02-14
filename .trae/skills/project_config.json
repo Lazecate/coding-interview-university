@@ -1,0 +1,19 @@
+{
+  "name": "Skill Demo Project",
+  "version": "1.0.0",
+  "last_updated": "2026-01-17",
+  "update_content": "Created project-greeting skill with dynamic configuration support",
+  "startup_commands": {
+    "development": "python run_skill.py",
+    "production": "python run_skill.py"
+  },
+  "main_directories": {
+    ".trae": "Trae configuration and skills",
+    ".trae/skills": "Project skills directory",
+    ".trae/skills/hello-world": "Hello world skill implementation"
+  },
+  "contact_info": {
+    "email": "support@example.com",
+    "docs": "https://docs.example.com/skill-demo"
+  }
+}

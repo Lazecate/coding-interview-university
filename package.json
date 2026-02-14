@@ -31,5 +31,13 @@
     "chatbot"
   ],
   "author": "",
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "chardet": "^2.1.1",
+    "cheerio": "^1.2.0",
+    "csv-parser": "^3.2.0",
+    "mammoth": "^1.11.0",
+    "pdfjs-dist": "^5.4.624",
+    "playwright": "^1.58.2"
+  }
 }

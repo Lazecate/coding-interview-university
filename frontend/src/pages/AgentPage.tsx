@@ -263,8 +263,19 @@ const AgentPage: React.FC = () => {
   const handleSubmit = async () => {
     const values = await form.validateFields();
     
+    const provider = activeProviders.find(p => p.id === values.config?.model?.provider) || defaultProvider;
+    
+    const modelConfig = {
+      provider: provider?.id || values.config?.model?.provider || '',
+      modelId: values.config?.model?.modelId || provider?.defaultModel || provider?.models?.[0] || '',
+      temperature: values.config?.model?.temperature ?? provider?.temperature ?? 0.7,
+      maxTokens: values.config?.model?.maxTokens ?? provider?.maxTokens ?? 4096,
+    };
+    
+    console.log('[AgentPage] Submitting with model config:', modelConfig);
+    
     const config = {
-      model: values.config?.model || defaultConfig.model,
+      model: modelConfig,
       capabilities: {
         type: values.type,
         allowedSkills: values.config?.capabilities?.allowedSkills || [],

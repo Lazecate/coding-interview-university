@@ -17,6 +17,12 @@ export class AgentService {
    * 创建 Agent
    */
   async create(data: CreateAgentRequest) {
+    console.log('[AgentService] Creating agent:', {
+      name: data.name,
+      type: data.type,
+      config: data.config,
+    });
+    
     return prisma.agent.create({
       data: {
         name: data.name,

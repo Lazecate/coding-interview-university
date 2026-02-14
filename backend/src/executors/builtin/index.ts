@@ -5,6 +5,10 @@ import { textTransform } from './text_transform.js';
 import { jsonPath } from './json_path.js';
 import { datetime } from './datetime.js';
 import { documentParser } from './document_parser.js';
+import { fileInfo } from './file_info.js';
+import { pdfParser } from './pdf_parser.js';
+import { httpRequest } from './http_request.js';
+import { webScraper } from './web_scraper.js';
 
 /**
  * 内置工具定义
@@ -66,7 +70,7 @@ const builtinTools: Array<{ definition: ToolDefinition; func: any }> = [
           },
           operation: {
             type: 'string',
-            enum: ['uppercase', 'lowercase', 'capitalize', 'reverse', 'trim', 'base64_encode', 'base64_decode', 'url_encode', 'url_decode'],
+            enum: ['uppercase', 'lowercase', 'capitalize', 'reverse', 'trim', 'base64_encode', 'base64_decode', 'url_encode', 'url_decode', 'clean'],
             description: 'Transformation operation',
           },
         },
@@ -240,7 +244,222 @@ const builtinTools: Array<{ definition: ToolDefinition; func: any }> = [
         envVars: [],
       },
     },
+    func: fileInfo,
+  },
+  {
+    definition: {
+      id: 'document_parser',
+      name: 'Document Parser',
+      version: '1.0.0',
+      description: '解析多种文档格式（PDF、DOCX、TXT、CSV、JSON），提取文本内容',
+      category: 'file',
+      tags: ['document', 'parser', 'pdf', 'docx', 'txt', 'csv', 'json'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          filename: {
+            type: 'string',
+            description: '文件名（用于判断文件类型）',
+          },
+          filePath: {
+            type: 'string',
+            description: '文件路径',
+          },
+          content: {
+            type: 'string',
+            description: '文件内容（Base64 编码）',
+          },
+          parseContent: {
+            type: 'boolean',
+            default: false,
+            description: '是否解析文件内容',
+          },
+        },
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          filename: { type: 'string' },
+          extension: { type: 'string' },
+          mimeType: { type: 'string' },
+          category: { type: 'string' },
+          parsed: { type: 'object' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'document_parser',
+        timeout: 60,
+      },
+      permissions: {
+        network: false,
+        filesystem: ['read'],
+        envVars: [],
+      },
+    },
     func: documentParser,
+  },
+  {
+    definition: {
+      id: 'pdf_parser',
+      name: 'PDF Parser',
+      version: '1.0.0',
+      description: '解析 PDF 文件，提取文本内容',
+      category: 'file',
+      tags: ['pdf', 'parser', 'document'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          file: {
+            type: 'string',
+            description: 'PDF 文件的 Base64 编码内容',
+          },
+          filePath: {
+            type: 'string',
+            description: 'PDF 文件路径',
+          },
+          content: {
+            type: 'string',
+            description: 'PDF 文件内容（Base64）',
+          },
+        },
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          text: { type: 'string' },
+          pages: { type: 'number' },
+          info: { type: 'object' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'pdf_parser',
+        timeout: 60,
+      },
+      permissions: {
+        network: false,
+        filesystem: ['read'],
+        envVars: [],
+      },
+    },
+    func: pdfParser,
+  },
+  {
+    definition: {
+      id: 'http_request',
+      name: 'HTTP Request',
+      version: '1.0.0',
+      description: '发送 HTTP 请求，支持 GET、POST、PUT、DELETE 等方法',
+      category: 'network',
+      tags: ['http', 'request', 'api', 'rest'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          url: {
+            type: 'string',
+            description: '请求 URL',
+          },
+          method: {
+            type: 'string',
+            enum: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
+            default: 'GET',
+            description: 'HTTP 方法',
+          },
+          headers: {
+            type: 'object',
+            description: '请求头',
+          },
+          body: {
+            type: 'object',
+            description: '请求体（POST/PUT/PATCH）',
+          },
+          timeout: {
+            type: 'number',
+            default: 30000,
+            description: '超时时间（毫秒）',
+          },
+        },
+        required: ['url'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          status: { type: 'number' },
+          statusText: { type: 'string' },
+          data: { type: 'object' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'http_request',
+        timeout: 60,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: httpRequest,
+  },
+  {
+    definition: {
+      id: 'web_scraper',
+      name: 'Web Scraper',
+      version: '1.0.0',
+      description: '抓取网页内容，提取标题、描述、正文和链接',
+      category: 'network',
+      tags: ['web', 'scraper', 'html', 'crawl'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          url: {
+            type: 'string',
+            description: '要抓取的网页 URL',
+          },
+          selector: {
+            type: 'string',
+            description: 'CSS 选择器（可选）',
+          },
+          timeout: {
+            type: 'number',
+            default: 30000,
+            description: '超时时间（毫秒）',
+          },
+        },
+        required: ['url'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          url: { type: 'string' },
+          title: { type: 'string' },
+          description: { type: 'string' },
+          textContent: { type: 'string' },
+          links: { type: 'array', items: { type: 'string' } },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'web_scraper',
+        timeout: 60,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: webScraper,
   },
 ];
 

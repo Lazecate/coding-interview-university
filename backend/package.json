@@ -25,10 +25,17 @@
     "@fastify/cors": "^10.1.0",
     "@fastify/multipart": "^9.4.0",
     "@prisma/client": "^6.0.0",
+    "chardet": "^2.1.1",
+    "cheerio": "^1.2.0",
+    "csv-parser": "^3.2.0",
     "dotenv": "^16.3.0",
     "fastify": "^5.0.0",
+    "mammoth": "^1.11.0",
     "ollama": "^0.6.3",
     "openai": "^6.21.0",
+    "pdf-parse": "^2.4.5",
+    "pdfjs-dist": "^5.4.624",
+    "playwright": "^1.58.2",
     "uuid": "^13.0.0"
   },
   "devDependencies": {

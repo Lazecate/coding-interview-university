@@ -2,6 +2,7 @@ import { llmService } from '../llm/index.js';
 import { agentService } from './agent.service.js';
 import { sessionService } from './session.service.js';
 import { messageService } from './message.service.js';
+import { conversationService } from './conversation.service.js';
 import type { ChatRequest, ChatResponse, AgentConfig } from '../models/agent.types.js';
 
 export class ChatService {
@@ -148,6 +149,16 @@ export class ChatService {
             },
           });
 
+          const sessionWithConv = await sessionService.getById(session.id);
+          if (sessionWithConv?.conversationId) {
+            const conversation = await conversationService.getById(sessionWithConv.conversationId);
+            if (conversation && !conversation.title) {
+              conversationService.generateTitle(sessionWithConv.conversationId).catch(err => {
+                console.error('[ChatService] Failed to generate title:', err);
+              });
+            }
+          }
+
           yield {
             sessionId: session.id,
             delta: '',
@@ -178,7 +189,10 @@ export class ChatService {
 
     if (config.memory.type !== 'none' && config.memory.maxHistory) {
       const historyLimit = Math.floor(config.memory.maxHistory / 2);
+      console.log(`[ChatService] Memory config: type=${config.memory.type}, maxHistory=${config.memory.maxHistory}, historyLimit=${historyLimit}`);
+      
       const history = await messageService.getRecentMessages(sessionId, historyLimit * 2);
+      console.log(`[ChatService] Retrieved ${history.length} history messages`);
 
       for (const msg of history) {
         if (msg.role === 'user' || msg.role === 'agent') {
@@ -188,6 +202,8 @@ export class ChatService {
           });
         }
       }
+    } else {
+      console.log(`[ChatService] Memory disabled or no maxHistory: type=${config.memory.type}, maxHistory=${config.memory.maxHistory}`);
     }
 
     messages.push({

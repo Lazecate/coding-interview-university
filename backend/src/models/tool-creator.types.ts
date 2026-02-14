@@ -47,6 +47,7 @@ export type SessionStatus =
   | 'duplicate_check'
   | 'generating'
   | 'validating'
+  | 'ready'
   | 'creating'
   | 'completed'
   | 'error';

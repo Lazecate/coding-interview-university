@@ -11,7 +11,6 @@ import {
   Space,
   theme,
   Alert,
-  Modal,
   Tag,
   message,
   Drawer,
@@ -247,6 +246,8 @@ export const ToolCreatorPage: React.FC = () => {
     }
   }, [sessionId]);
 
+  const [createdToolId, setCreatedToolId] = useState<string | null>(null);
+
   const handleConfirmCreate = useCallback(async () => {
     if (!sessionId) return;
 
@@ -259,15 +260,10 @@ export const ToolCreatorPage: React.FC = () => {
         error?: string;
       }>(`/api/tool-creator/sessions/${sessionId}/create`, { confirm: true });
 
-      if (response.data.success) {
-        Modal.success({
-          title: '工具创建成功',
-          content: `工具 ID: ${response.data.toolId}`,
-          onOk: () => {
-            queryClient.invalidateQueries({ queryKey: ['tools'] });
-            navigate('/tools');
-          },
-        });
+      if (response.data.success && response.data.toolId) {
+        setCreatedToolId(response.data.toolId);
+        setIsComplete(false);
+        queryClient.invalidateQueries({ queryKey: ['tools'] });
       } else {
         message.error(response.data.error || '创建失败');
       }
@@ -276,7 +272,17 @@ export const ToolCreatorPage: React.FC = () => {
     } finally {
       setAgentState({ status: 'idle' });
     }
-  }, [sessionId, navigate, queryClient]);
+  }, [sessionId, queryClient]);
+
+  const handleGoTest = useCallback(() => {
+    if (createdToolId) {
+      navigate(`/tools/${createdToolId}/test`);
+    }
+  }, [createdToolId, navigate]);
+
+  const handleGoTools = useCallback(() => {
+    navigate('/tools');
+  }, [navigate]);
 
   const handleNewSession = useCallback(() => {
     setMessages([]);
@@ -285,6 +291,7 @@ export const ToolCreatorPage: React.FC = () => {
     setSessionId(null);
     setAgentState({ status: 'idle' });
     setStreamingContent('');
+    setCreatedToolId(null);
   }, []);
 
   const handleCancel = useCallback(() => {
@@ -367,7 +374,7 @@ export const ToolCreatorPage: React.FC = () => {
         <div style={{ padding: '8px 16px' }}>
           <Alert
             type="warning"
-            message="检测到相似工具"
+            title="检测到相似工具"
             description={
               <div>
                 {duplicates.map((dup) => (
@@ -388,7 +395,7 @@ export const ToolCreatorPage: React.FC = () => {
         <div style={{ padding: '8px 16px' }}>
           <Alert
             type="success"
-            message="信息收集完成"
+            title="信息收集完成"
             description="已收集到所有必要信息，可以创建工具。"
             action={
               <Button
@@ -399,6 +406,30 @@ export const ToolCreatorPage: React.FC = () => {
               >
                 确认创建
               </Button>
+            }
+          />
+        </div>
+      )}
+
+      {createdToolId && (
+        <div style={{ padding: '8px 16px' }}>
+          <Alert
+            type="success"
+            title="工具创建成功"
+            description={`工具 ID: ${createdToolId}`}
+            action={
+              <Space>
+                <Button
+                  type="primary"
+                  icon={<CheckCircleOutlined />}
+                  onClick={handleGoTest}
+                >
+                  去测试
+                </Button>
+                <Button onClick={handleGoTools}>
+                  返回列表
+                </Button>
+              </Space>
             }
           />
         </div>

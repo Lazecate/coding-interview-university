@@ -11,7 +11,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { agentApi, sessionApi } from '../api';
 import { ChatBox } from '../components/chat';
 import httpClient from '../api/client';
-import type { Agent, Message, AgentState, AgentUIConfig, Session } from '../types';
+import type { Agent, Message, AgentState, AgentUIConfig } from '../types';
 import type { UploadFile } from 'antd/es/upload/interface';
 
 const { Title, Text } = Typography;
@@ -79,22 +79,6 @@ export const AgentViewPage: React.FC = () => {
     enabled: !!id && historyDrawerOpen,
   });
 
-  const createConversationMutation = useMutation({
-    mutationFn: async () => {
-      const response = await httpClient.post<Conversation>('/api/conversations', {
-        agentId: id,
-      });
-      return response.data;
-    },
-    onSuccess: (conversation) => {
-      queryClient.invalidateQueries({ queryKey: ['conversations', id] });
-      setConversationId(conversation.id);
-      setMessages([]);
-      setSessionId(null);
-      setHistoryDrawerOpen(false);
-    },
-  });
-
   const deleteConversationMutation = useMutation({
     mutationFn: (convId: string) => httpClient.delete(`/api/conversations/${convId}`),
     onSuccess: () => {
@@ -117,49 +101,58 @@ export const AgentViewPage: React.FC = () => {
   });
 
   useEffect(() => {
-    if (agent && !conversationId) {
-      createConversationMutation.mutate();
-    }
-  }, [agent, conversationId]);
-
-  useEffect(() => {
     if (conversationId && !sessionId) {
       createSession();
     }
   }, [conversationId, sessionId]);
 
-  const createSession = async () => {
-    if (!agent || !conversationId) return;
+  const createSession = async (convId?: string) => {
+    const targetConversationId = convId || conversationId;
+    if (!agent || !targetConversationId) return;
     
     try {
       const response = await sessionApi.create({
         agentId: agent.id,
         context: {},
-        conversationId,
+        conversationId: targetConversationId,
       });
-      setSessionId(response.data.id);
+      const newSessionId = response.data.id;
+      if (newSessionId) {
+        setSessionId(newSessionId);
+      }
+      return newSessionId || null;
     } catch (err) {
       console.error('Failed to create session:', err);
+      return null;
     }
   };
 
   const loadConversation = async (conversation: Conversation) => {
+    console.log('[AgentViewPage] Loading conversation:', conversation.id);
+    
     setConversationId(conversation.id);
     setHistoryDrawerOpen(false);
     setSessionId(null);
+    setAgentState({ status: 'idle' });
+    setStreamingContent('');
     
     try {
       const response = await httpClient.get<{ items: Message[] }>(`/api/conversations/${conversation.id}/messages`);
-      setMessages(response.data.items || []);
-    } catch {
-      const response = await httpClient.get<Session[]>(`/api/sessions?conversationId=${conversation.id}`);
-      if (response.data && response.data.length > 0) {
-        const latestSession = response.data[0];
-        const messagesResponse = await httpClient.get<{ items: Message[] }>(`/api/sessions/${latestSession.id}/messages`);
-        setMessages(messagesResponse.data.items || []);
-      } else {
-        setMessages([]);
-      }
+      const loadedMessages = response.data.items || [];
+      
+      console.log('[AgentViewPage] Loaded messages:', loadedMessages.length);
+      
+      const formattedMessages = loadedMessages.map((msg: any) => ({
+        id: msg.id,
+        role: msg.role,
+        content: msg.content,
+        timestamp: new Date(msg.createdAt || msg.timestamp),
+      }));
+      
+      setMessages(formattedMessages);
+    } catch (err) {
+      console.error('[AgentViewPage] Failed to load messages:', err);
+      setMessages([]);
     }
   };
 
@@ -172,8 +165,52 @@ export const AgentViewPage: React.FC = () => {
   }, []);
 
   const handleSendMessage = useCallback(async (content: string, files?: UploadFile[]) => {
-    if (!sessionId) {
-      message.error('会话未就绪，请稍后重试');
+    let currentSessionId: string | null = sessionId;
+    
+    if (!currentSessionId) {
+      if (!conversationId) {
+        try {
+          const convResponse = await httpClient.post<Conversation>('/api/conversations', {
+            agentId: id,
+          });
+          const newConvId = convResponse.data.id!;
+          if (!newConvId) throw new Error('Failed to create conversation');
+          
+          setConversationId(newConvId);
+          queryClient.invalidateQueries({ queryKey: ['conversations', id] });
+          
+          const sessionResponse = await sessionApi.create({
+            agentId: id!,
+            context: {},
+            conversationId: newConvId!,
+          });
+          currentSessionId = sessionResponse.data.id!;
+          setSessionId(currentSessionId);
+        } catch (err) {
+          message.error('创建对话失败');
+          return;
+        }
+      } else {
+        try {
+          const sessionResponse = await sessionApi.create({
+            agentId: id!,
+            context: {},
+            conversationId: conversationId!,
+          });
+          const sessId = sessionResponse.data.id;
+          if (!sessId) throw new Error('Failed to create session');
+          
+          currentSessionId = sessId;
+          setSessionId(currentSessionId);
+        } catch (err) {
+          message.error('创建会话失败');
+          return;
+        }
+      }
+    }
+    
+    if (!currentSessionId) {
+      message.error('会话创建失败');
       return;
     }
     
@@ -191,7 +228,7 @@ export const AgentViewPage: React.FC = () => {
     setStreamingContent('');
     
     try {
-      const response = await fetch(`/api/sessions/${sessionId}/messages`, {
+      const response = await fetch(`/api/sessions/${currentSessionId}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

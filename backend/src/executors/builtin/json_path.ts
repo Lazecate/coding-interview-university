@@ -1,9 +1,5 @@
 import type { BuiltinToolFunction } from '../../models/tool.types.js';
 
-/**
- * JSON Path 工具
- * 从 JSON 数据中提取值，支持嵌套 JSON 字符串解析
- */
 export const jsonPath: BuiltinToolFunction = (input) => {
   const { data, path: jsonPath, parseNested = true } = input as { 
     data: unknown; 
@@ -11,11 +7,20 @@ export const jsonPath: BuiltinToolFunction = (input) => {
     parseNested?: boolean;
   };
 
+  const startTime = Date.now();
+  console.log(`[JsonPath] 开始执行:`, {
+    path: jsonPath,
+    dataType: typeof data,
+    parseNested
+  });
+
   if (data === undefined) {
+    console.error('[JsonPath] 缺少数据参数');
     throw new Error('Data is required');
   }
 
   if (!jsonPath || typeof jsonPath !== 'string') {
+    console.error('[JsonPath] 缺少路径参数');
     throw new Error('Path is required and must be a string');
   }
 
@@ -94,32 +99,46 @@ export const jsonPath: BuiltinToolFunction = (input) => {
     const parsedData = tryParseJson(data);
     const pathParts = parsePath(jsonPath);
     
+    console.log(`[JsonPath] 解析路径: ${jsonPath} -> [${pathParts.join(', ')}]`);
+    
     if (pathParts.length === 0) {
+      const duration = Date.now() - startTime;
+      console.log(`[JsonPath] 空路径, 返回原始数据, 耗时: ${duration}ms`);
       return {
         success: true,
         path: jsonPath,
         value: parsedData,
         type: typeof parsedData,
+        _meta: { duration },
       };
     }
 
     const result = getValue(parsedData, pathParts);
 
     if (result && typeof result === 'object' && 'success' in result && result.success === false) {
-      return result;
+      const duration = Date.now() - startTime;
+      const error = 'error' in result ? result.error : 'Unknown error';
+      console.error(`[JsonPath] 路径查找失败: ${error}, 耗时: ${duration}ms`);
+      return { ...result, _meta: { duration } } as Record<string, unknown>;
     }
 
+    const duration = Date.now() - startTime;
+    console.log(`[JsonPath] 执行成功, 结果类型: ${typeof result}, 耗时: ${duration}ms`);
     return {
       success: true,
       path: jsonPath,
       value: result,
       type: typeof result,
+      _meta: { duration },
     };
   } catch (error) {
+    const duration = Date.now() - startTime;
+    console.error(`[JsonPath] 执行失败, 耗时: ${duration}ms:`, error);
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error',
       value: null,
+      _meta: { duration },
     };
   }
 };

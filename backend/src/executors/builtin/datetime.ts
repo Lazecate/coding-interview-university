@@ -1,9 +1,5 @@
 import type { BuiltinToolFunction } from '../../models/tool.types.js';
 
-/**
- * 日期时间工具
- * 提供日期时间处理功能
- */
 export const datetime: BuiltinToolFunction = (input) => {
   const { operation, value, format, timezone } = input as {
     operation: string;
@@ -12,7 +8,11 @@ export const datetime: BuiltinToolFunction = (input) => {
     timezone?: string;
   };
 
+  const startTime = Date.now();
+  console.log(`[Datetime] 开始执行:`, { operation, value, format, timezone });
+
   if (!operation || typeof operation !== 'string') {
+    console.error('[Datetime] 缺少操作类型');
     throw new Error('Operation is required');
   }
 
@@ -85,8 +85,16 @@ export const datetime: BuiltinToolFunction = (input) => {
       break;
 
     default:
+      console.error(`[Datetime] 未知操作: ${operation}`);
       throw new Error(`Unknown operation: ${operation}`);
   }
+
+  const duration = Date.now() - startTime;
+  console.log(`[Datetime] 执行完成:`, {
+    operation,
+    iso: date.toISOString(),
+    duration: `${duration}ms`
+  });
 
   return {
     operation,
@@ -103,5 +111,8 @@ export const datetime: BuiltinToolFunction = (input) => {
     second: date.getSeconds(),
     dayOfWeek: date.getDay(),
     timezone: timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    _meta: {
+      duration,
+    }
   };
 };

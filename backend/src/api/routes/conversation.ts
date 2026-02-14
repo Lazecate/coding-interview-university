@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { conversationService } from '../../services/conversation.service.js';
+import { prisma } from '../../config/database.js';
 
 export async function conversationRoutes(app: FastifyInstance) {
   app.get('/api/conversations', async (request, reply) => {
@@ -17,6 +18,38 @@ export async function conversationRoutes(app: FastifyInstance) {
     }
 
     return reply.send(conversation);
+  });
+
+  app.get('/api/conversations/:id/messages', async (request, reply) => {
+    const params = request.params as { id: string };
+    
+    console.log(`[Conversation] Getting messages for conversation: ${params.id}`);
+    
+    const sessions = await prisma.session.findMany({
+      where: {
+        conversationId: params.id,
+      },
+      select: {
+        id: true,
+      },
+    });
+    
+    const sessionIds = sessions.map(s => s.id);
+    
+    const messages = await prisma.message.findMany({
+      where: {
+        sessionId: {
+          in: sessionIds,
+        },
+      },
+      orderBy: {
+        createdAt: 'asc',
+      },
+    });
+    
+    console.log(`[Conversation] Found ${messages.length} messages in ${sessionIds.length} sessions`);
+    
+    return reply.send({ items: messages });
   });
 
   app.post('/api/conversations', async (request, reply) => {

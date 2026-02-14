@@ -1,6 +1,9 @@
 import type { BuiltinToolFunction } from '../../models/tool.types.js';
 import fs from 'fs/promises';
 import path from 'path';
+import chardet from 'chardet';
+import csvParser from 'csv-parser';
+import { Readable } from 'stream';
 
 const MIME_TYPES: Record<string, string> = {
   '.pdf': 'application/pdf',
@@ -19,17 +22,6 @@ const MIME_TYPES: Record<string, string> = {
   '.xml': 'application/xml',
   '.yaml': 'application/x-yaml',
   '.yml': 'application/x-yaml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.mp3': 'audio/mpeg',
-  '.mp4': 'video/mp4',
-  '.zip': 'application/zip',
-  '.tar': 'application/x-tar',
-  '.gz': 'application/gzip',
 };
 
 const FILE_CATEGORIES: Record<string, string> = {
@@ -49,56 +41,35 @@ const FILE_CATEGORIES: Record<string, string> = {
   '.xml': 'data',
   '.yaml': 'data',
   '.yml': 'data',
-  '.png': 'image',
-  '.jpg': 'image',
-  '.jpeg': 'image',
-  '.gif': 'image',
-  '.webp': 'image',
-  '.svg': 'image',
-  '.mp3': 'audio',
-  '.mp4': 'video',
-  '.zip': 'archive',
-  '.tar': 'archive',
-  '.gz': 'archive',
-};
-
-const PARSER_SUGGESTIONS: Record<string, string> = {
-  '.pdf': 'pdf_parser',
-  '.docx': 'docx_parser',
-  '.doc': 'doc_parser',
-  '.xlsx': 'xlsx_parser',
-  '.xls': 'xls_parser',
-  '.pptx': 'pptx_parser',
-  '.ppt': 'ppt_parser',
-  '.csv': 'csv_parser',
-  '.json': 'json_parser',
-  '.png': 'image_parser',
-  '.jpg': 'image_parser',
-  '.jpeg': 'image_parser',
-  '.gif': 'image_parser',
-  '.webp': 'image_parser',
 };
 
 export const documentParser: BuiltinToolFunction = async (input) => {
-  const { filename, filePath } = input as {
-    filename: string;
-    filePath: string;
+  const { filename, filePath, content, parseContent = false } = input as {
+    filename?: string;
+    filePath?: string;
+    content?: string;
+    parseContent?: boolean;
   };
 
+  const startTime = Date.now();
+  console.log('[DocumentParser] 开始执行:', { filename, filePath, hasContent: !!content, parseContent });
+
   try {
-    if (!filename && !filePath) {
+    if (!filename && !filePath && !content) {
+      console.error('[DocumentParser] 缺少必要参数');
       return {
         success: false,
-        error: '缺少必要参数: filename 或 filePath 至少需要一个',
+        error: '缺少必要参数: filename、filePath 或 content 至少需要一个',
       };
     }
 
-    const ext = path.extname(filename || filePath).toLowerCase();
-    const baseName = path.basename(filename || filePath);
+    const ext = path.extname(filename || filePath || '').toLowerCase();
+    const baseName = path.basename(filename || filePath || '');
     
     const mimeType = MIME_TYPES[ext] || 'application/octet-stream';
     const category = FILE_CATEGORIES[ext] || 'unknown';
-    const suggestedParser = PARSER_SUGGESTIONS[ext] || null;
+
+    console.log(`[DocumentParser] 文件信息: ${baseName}, 类型: ${ext}, MIME: ${mimeType}, 分类: ${category}`);
 
     const result: Record<string, any> = {
       success: true,
@@ -107,7 +78,6 @@ export const documentParser: BuiltinToolFunction = async (input) => {
       extension: ext || null,
       mimeType,
       category,
-      suggestedParser,
       isSupported: !!MIME_TYPES[ext],
     };
 
@@ -118,50 +88,199 @@ export const documentParser: BuiltinToolFunction = async (input) => {
         result.fileSizeFormatted = formatFileSize(stats.size);
         result.createdAt = stats.birthtime;
         result.modifiedAt = stats.mtime;
-        result.isDirectory = stats.isDirectory();
-        result.isFile = stats.isFile();
+        console.log(`[DocumentParser] 文件大小: ${result.fileSizeFormatted}`);
       } catch (statError) {
+        console.error('[DocumentParser] 文件访问失败:', statError);
         result.fileAccessError = `无法访问文件: ${statError instanceof Error ? statError.message : '未知错误'}`;
       }
     }
 
-    if (category === 'text' && filePath) {
-      try {
-        const buffer = await fs.readFile(filePath);
-        const content = buffer.toString('utf-8');
-        result.preview = content.slice(0, 500);
-        result.lineCount = content.split('\n').length;
-        result.charCount = content.length;
-        result.encoding = 'utf-8';
-      } catch (readError) {
-        result.readError = `无法读取文件内容: ${readError instanceof Error ? readError.message : '未知错误'}`;
-      }
+    if (parseContent || content) {
+      console.log(`[DocumentParser] 开始解析内容...`);
+      result.parsed = await parseDocumentContent(filePath, content, ext);
+      console.log(`[DocumentParser] 解析完成:`, {
+        hasError: !!result.parsed.error,
+        textLength: result.parsed.text?.length || 0,
+        pages: result.parsed.pages,
+      });
     }
 
-    if (category === 'data' && filePath && ext === '.json') {
-      try {
-        const buffer = await fs.readFile(filePath);
-        const content = buffer.toString('utf-8');
-        const parsed = JSON.parse(content);
-        result.dataType = Array.isArray(parsed) ? 'array' : typeof parsed;
-        if (Array.isArray(parsed)) {
-          result.itemCount = parsed.length;
-        } else if (typeof parsed === 'object' && parsed !== null) {
-          result.keyCount = Object.keys(parsed).length;
-        }
-      } catch (parseError) {
-        result.parseError = `JSON 解析失败: ${parseError instanceof Error ? parseError.message : '未知错误'}`;
-      }
-    }
+    const duration = Date.now() - startTime;
+    console.log(`[DocumentParser] 执行完成, 耗时: ${duration}ms`);
 
     return result;
   } catch (error) {
+    const duration = Date.now() - startTime;
+    console.error(`[DocumentParser] 执行失败, 耗时: ${duration}ms:`, error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : '文件信息读取失败',
+      error: error instanceof Error ? error.message : '文件解析失败',
     };
   }
 };
+
+async function parseDocumentContent(
+  filePath: string | undefined, 
+  content: string | undefined, 
+  ext: string
+): Promise<Record<string, any>> {
+  let buffer: Buffer | null = null;
+  
+  if (content) {
+    buffer = Buffer.from(content, 'base64');
+  } else if (filePath) {
+    buffer = await fs.readFile(filePath);
+  }
+
+  if (!buffer) {
+    return { error: '无法读取文件内容' };
+  }
+
+  switch (ext) {
+    case '.pdf':
+      return await parsePDF(buffer);
+    case '.docx':
+    case '.doc':
+      return await parseDOCX(buffer);
+    case '.txt':
+    case '.md':
+      return await parseTXT(buffer);
+    case '.csv':
+      return await parseCSV(buffer);
+    case '.json':
+      return await parseJSON(buffer);
+    default:
+      return { 
+        text: buffer.toString('utf-8'),
+        note: '使用默认 UTF-8 编码读取' 
+      };
+  }
+}
+
+async function parsePDF(buffer: Buffer): Promise<Record<string, any>> {
+  try {
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const uint8Array = new Uint8Array(buffer);
+    const pdfDocument = await pdfjsLib.getDocument(uint8Array).promise;
+    
+    let fullText = '';
+    const pages: string[] = [];
+    
+    for (let pageNum = 1; pageNum <= pdfDocument.numPages; pageNum++) {
+      const page = await pdfDocument.getPage(pageNum);
+      const textContent = await page.getTextContent();
+      
+      const pageText = textContent.items
+        .map((item: any) => item.str)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      
+      pages.push(pageText);
+      fullText += pageText + '\n\n';
+    }
+    
+    await pdfDocument.destroy();
+    
+    if (fullText.trim().length < 10) {
+      return {
+        text: '',
+        pages: pdfDocument.numPages,
+        warning: '此PDF可能是图片扫描件，无法直接提取文本。建议使用OCR工具转换。',
+      };
+    }
+    
+    return {
+      text: fullText.trim(),
+      pages: pdfDocument.numPages,
+      pageTexts: pages,
+    };
+  } catch (error) {
+    return {
+      error: `PDF解析失败: ${error instanceof Error ? error.message : '未知错误'}`,
+    };
+  }
+}
+
+async function parseDOCX(buffer: Buffer): Promise<Record<string, any>> {
+  try {
+    const mammoth = await import('mammoth');
+    const result = await mammoth.extractRawText({ buffer });
+    
+    return {
+      text: result.value,
+      messages: result.messages,
+    };
+  } catch (error) {
+    return {
+      error: `DOCX解析失败: ${error instanceof Error ? error.message : '未知错误'}`,
+      hint: '请确保已安装 mammoth: npm install mammoth',
+    };
+  }
+}
+
+async function parseTXT(buffer: Buffer): Promise<Record<string, any>> {
+  try {
+    const detectedEncoding = chardet.detect(buffer);
+    const content = buffer.toString((detectedEncoding as BufferEncoding) || 'utf-8');
+    
+    return {
+      text: content,
+      encoding: detectedEncoding || 'utf-8',
+      lineCount: content.split('\n').length,
+      charCount: content.length,
+    };
+  } catch (error) {
+    return {
+      text: buffer.toString('utf-8'),
+      encoding: 'utf-8',
+      warning: '编码检测失败，使用 UTF-8 读取',
+    };
+  }
+}
+
+async function parseCSV(buffer: Buffer): Promise<Record<string, any>> {
+  return new Promise((resolve) => {
+    const results: any[] = [];
+    const stream = Readable.from(buffer);
+    
+    stream
+      .pipe(csvParser())
+      .on('data', (data) => results.push(data))
+      .on('end', () => {
+        resolve({
+          text: JSON.stringify(results, null, 2),
+          rowCount: results.length,
+          columns: results.length > 0 ? Object.keys(results[0]) : [],
+          data: results.slice(0, 100),
+        });
+      })
+      .on('error', (error) => {
+        resolve({
+          error: `CSV解析失败: ${error.message}`,
+        });
+      });
+  });
+}
+
+async function parseJSON(buffer: Buffer): Promise<Record<string, any>> {
+  try {
+    const content = buffer.toString('utf-8');
+    const parsed = JSON.parse(content);
+    
+    return {
+      text: JSON.stringify(parsed, null, 2),
+      dataType: Array.isArray(parsed) ? 'array' : typeof parsed,
+      itemCount: Array.isArray(parsed) ? parsed.length : undefined,
+      keyCount: typeof parsed === 'object' && parsed !== null ? Object.keys(parsed).length : undefined,
+      data: parsed,
+    };
+  } catch (error) {
+    return {
+      error: `JSON解析失败: ${error instanceof Error ? error.message : '未知错误'}`,
+    };
+  }
+}
 
 function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 B';

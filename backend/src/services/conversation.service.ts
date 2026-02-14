@@ -62,8 +62,31 @@ export const conversationService = {
   },
 
   async delete(id: string): Promise<Conversation> {
-    return prisma.conversation.delete({
-      where: { id },
+    return prisma.$transaction(async (tx) => {
+      const sessions = await tx.session.findMany({
+        where: { conversationId: id },
+        select: { id: true },
+      });
+
+      const sessionIds = sessions.map(s => s.id);
+
+      if (sessionIds.length > 0) {
+        await tx.message.deleteMany({
+          where: { sessionId: { in: sessionIds } },
+        });
+
+        await tx.execution.deleteMany({
+          where: { sessionId: { in: sessionIds } },
+        });
+
+        await tx.session.deleteMany({
+          where: { id: { in: sessionIds } },
+        });
+      }
+
+      return tx.conversation.delete({
+        where: { id },
+      });
     });
   },
 

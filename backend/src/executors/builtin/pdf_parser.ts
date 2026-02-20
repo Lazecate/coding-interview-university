@@ -1,16 +1,18 @@
 import type { BuiltinToolFunction } from '../../models/tool.types.js';
 
 export const pdfParser: BuiltinToolFunction = async (input) => {
-  const { file, filePath, content } = input as { 
+  const { file, filePath, content, filename } = input as { 
     file?: string; 
     filePath?: string; 
     content?: string;
+    filename?: string;
   };
 
   const startTime = Date.now();
   console.log('[PDFParser] 开始执行:', { 
     hasFile: !!file, 
-    filePath, 
+    filePath,
+    filename,
     hasContent: !!content,
     contentLength: content?.length || file?.length || 0
   });
@@ -27,9 +29,40 @@ export const pdfParser: BuiltinToolFunction = async (input) => {
       console.log(`[PDFParser] 使用 Base64 内容, 大小: ${buffer.length} bytes`);
     } else if (filePath) {
       const fs = await import('fs');
-      buffer = fs.readFileSync(filePath);
-      source = filePath;
-      console.log(`[PDFParser] 读取文件: ${filePath}, 大小: ${buffer.length} bytes`);
+      const path = await import('path');
+      
+      let actualFilePath = filePath;
+      
+      if (filename) {
+        try {
+          const stats = fs.statSync(filePath);
+          if (stats.isDirectory()) {
+            actualFilePath = path.join(filePath, filename);
+            console.log(`[PDFParser] filePath 是目录，拼接完整路径: ${actualFilePath}`);
+          }
+        } catch (error) {
+          console.log(`[PDFParser] 无法检查路径，使用原始 filePath: ${filePath}`);
+        }
+      }
+      
+      try {
+        const stats = fs.statSync(actualFilePath);
+        if (stats.isDirectory()) {
+          return {
+            success: false,
+            error: `路径 ${actualFilePath} 是目录而不是文件`,
+            hint: '请提供具体的文件路径，而不是目录路径'
+          };
+        }
+        buffer = fs.readFileSync(actualFilePath);
+        source = actualFilePath;
+        console.log(`[PDFParser] 读取文件: ${actualFilePath}, 大小: ${buffer.length} bytes`);
+      } catch (error) {
+        return {
+          success: false,
+          error: `无法读取文件 ${actualFilePath}: ${error instanceof Error ? error.message : '未知错误'}`
+        };
+      }
     } else if (file) {
       buffer = Buffer.from(file, 'base64');
       source = 'file(base64)';

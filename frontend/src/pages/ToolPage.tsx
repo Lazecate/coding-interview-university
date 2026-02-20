@@ -12,14 +12,17 @@ import {
   Typography,
   Empty,
   Tooltip,
+  Popconfirm,
+  message,
 } from 'antd';
 import {
   ToolOutlined,
   RobotOutlined,
   EyeOutlined,
   PlayCircleOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toolApi } from '../api';
 import type { Tool } from '../types';
@@ -46,12 +49,24 @@ const categoryLabels: Record<string, string> = {
 
 const ToolPage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const { data: tools, isLoading } = useQuery({
     queryKey: ['tools'],
     queryFn: async () => {
       const response = await toolApi.list();
       return response.data.items;
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => toolApi.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tools'] });
+      message.success('删除成功');
+    },
+    onError: (error: Error) => {
+      message.error(`删除失败: ${error.message}`);
     },
   });
 
@@ -99,11 +114,13 @@ const ToolPage: React.FC = () => {
         const typeColors: Record<string, string> = {
           builtin: 'green',
           plugin: 'blue',
+          python: 'orange',
           remote: 'purple',
         };
         const typeLabels: Record<string, string> = {
           builtin: '内置',
           plugin: '插件',
+          python: 'Python',
           remote: '远程',
         };
         return (
@@ -144,6 +161,24 @@ const ToolPage: React.FC = () => {
           >
             测试
           </Button>
+          {!(record as any).isBuiltin && (
+            <Popconfirm
+              title="确定删除?"
+              description="删除后无法恢复"
+              onConfirm={() => deleteMutation.mutate(record.id)}
+              okText="确定"
+              cancelText="取消"
+            >
+              <Button
+                type="text"
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+              >
+                删除
+              </Button>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },

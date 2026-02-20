@@ -167,6 +167,47 @@ export const AgentViewPage: React.FC = () => {
   const handleSendMessage = useCallback(async (content: string, files?: UploadFile[]) => {
     let currentSessionId: string | null = sessionId;
     
+    console.log('[AgentViewPage] handleSendMessage called:', {
+      urlId: id,
+      agentId: agent?.id,
+      areEqual: id === agent?.id,
+      filesCount: files?.length,
+    });
+    
+    // 处理文件上传
+    let uploadedFiles: Array<{ name: string; path: string }> = [];
+    if (files && files.length > 0) {
+      setAgentState({ status: 'streaming' });
+      setStreamingContent('正在上传文件...');
+      
+      for (const file of files) {
+        try {
+          const formData = new FormData();
+          // 使用 originFileObj 获取真实的 File 对象
+          const realFile = (file as any).originFileObj || file;
+          formData.append('file', realFile);
+          
+          const uploadResponse = await httpClient.post<{ files: Array<{ path: string; filename: string }> }>(
+            '/api/files/upload',
+            formData
+          );
+          
+          if (uploadResponse.data.files?.[0]) {
+            uploadedFiles.push({
+              name: file.name,
+              path: uploadResponse.data.files[0].path,
+            });
+            console.log('[AgentViewPage] File uploaded:', file.name, '->', uploadResponse.data.files[0].path);
+          }
+        } catch (err) {
+          console.error('[AgentViewPage] Failed to upload file:', file.name, err);
+          message.error(`文件上传失败: ${file.name}`);
+        }
+      }
+      
+      setStreamingContent('');
+    }
+    
     if (!currentSessionId) {
       if (!conversationId) {
         try {
@@ -187,6 +228,7 @@ export const AgentViewPage: React.FC = () => {
           currentSessionId = sessionResponse.data.id!;
           setSessionId(currentSessionId);
         } catch (err) {
+          console.error('[AgentViewPage] Failed to create conversation:', err);
           message.error('创建对话失败');
           return;
         }
@@ -203,6 +245,7 @@ export const AgentViewPage: React.FC = () => {
           currentSessionId = sessId;
           setSessionId(currentSessionId);
         } catch (err) {
+          console.error('[AgentViewPage] Failed to create session:', err);
           message.error('创建会话失败');
           return;
         }
@@ -212,6 +255,13 @@ export const AgentViewPage: React.FC = () => {
     if (!currentSessionId) {
       message.error('会话创建失败');
       return;
+    }
+    
+    // 构建用户消息内容
+    let messageContent = content;
+    if (uploadedFiles.length > 0) {
+      const fileInfo = uploadedFiles.map(f => `[文件: ${f.name}, 路径: ${f.path}]`).join('\n');
+      messageContent = `${content}\n\n${fileInfo}`;
     }
     
     const userMessage: Message = {
@@ -235,13 +285,9 @@ export const AgentViewPage: React.FC = () => {
           'Accept': 'text/event-stream',
         },
         body: JSON.stringify({ 
-          content, 
+          content: messageContent, 
           stream: true,
-          files: files?.map(f => ({
-            name: f.name,
-            type: f.type,
-            size: f.size,
-          })),
+          files: uploadedFiles,
         }),
       });
 
@@ -344,6 +390,17 @@ export const AgentViewPage: React.FC = () => {
         />
       </div>
     );
+  }
+
+  if (agent.isSystem) {
+    if (agent.subType === 'tool_creator') {
+      navigate('/tools/creator', { replace: true });
+      return null;
+    }
+    if (agent.subType === 'skill_creator') {
+      navigate('/skills/creator', { replace: true });
+      return null;
+    }
   }
 
   const adapter = agent.config?.ui?.adapter || 'chatbox';

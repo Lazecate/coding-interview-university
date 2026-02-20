@@ -106,6 +106,8 @@ export async function toolCreatorRoutes(fastify: FastifyInstance) {
     const { sessionId } = request.params as { sessionId: string };
     const { confirm } = request.body as { confirm?: boolean };
 
+    console.log(`[ToolCreator API] Create request for session: ${sessionId}, confirm: ${confirm}`);
+
     if (!confirm) {
       return reply.status(400).send({
         success: false,
@@ -115,8 +117,17 @@ export async function toolCreatorRoutes(fastify: FastifyInstance) {
 
     try {
       const result = await toolCreatorService.createTool(sessionId);
+      
+      console.log(`[ToolCreator API] Create result:`, {
+        success: result.success,
+        toolId: result.toolId,
+        error: result.error,
+        savedConfig: result.savedConfig,
+      });
+      
       return result;
     } catch (error) {
+      console.error(`[ToolCreator API] Create error:`, error);
       return reply.status(500).send({
         success: false,
         error: error instanceof Error ? error.message : 'Failed to create tool',

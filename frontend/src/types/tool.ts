@@ -3,7 +3,7 @@
  */
 
 export type ToolCategory = 'data' | 'compute' | 'integration' | 'system';
-export type ToolExecutionType = 'builtin' | 'plugin' | 'remote';
+export type ToolExecutionType = 'builtin' | 'plugin' | 'python' | 'remote';
 export type ToolStatus = 'active' | 'inactive';
 
 export interface JSONSchema {

@@ -4,7 +4,7 @@
  * L2: Tool Agent - 对话 + Tool 调用
  * L3: Skill Agent - 对话 + Tool + Skill 编排
  */
-export type AgentType = 'chat' | 'tool' | 'skill';
+export type AgentType = 'chat' | 'tool' | 'skill' | 'system_agent';
 
 /**
  * Agent 状态
@@ -24,6 +24,7 @@ export interface AgentModelConfig {
   modelId: string;
   temperature?: number;
   maxTokens?: number;
+  timeout?: number;
 }
 
 /**
@@ -44,6 +45,20 @@ export interface AgentMemoryConfig {
 }
 
 /**
+ * Agent UI 配置
+ */
+export interface AgentUIConfig {
+  adapter: string;
+  theme?: string;
+  showTitle?: boolean;
+  showStatus?: boolean;
+  allowRetry?: boolean;
+  allowRegenerate?: boolean;
+  inputPlaceholder?: string;
+  welcomeMessage?: string;
+}
+
+/**
  * Agent 完整配置
  */
 export interface AgentConfig {
@@ -51,6 +66,7 @@ export interface AgentConfig {
   capabilities: AgentCapabilities;
   memory: AgentMemoryConfig;
   systemPrompt?: string;
+  ui?: AgentUIConfig;
 }
 
 /**
@@ -68,6 +84,7 @@ export interface CreateAgentRequest {
  */
 export interface UpdateAgentRequest {
   name?: string;
+  type?: AgentType;
   description?: string;
   config?: Partial<AgentConfig>;
   status?: AgentStatus;
@@ -108,6 +125,7 @@ export interface ChatRequest {
   sessionId?: string;
   message: string;
   stream?: boolean;
+  files?: Array<{ name: string; path: string }>;
 }
 
 /**

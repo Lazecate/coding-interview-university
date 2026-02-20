@@ -63,8 +63,34 @@ export const documentParser: BuiltinToolFunction = async (input) => {
       };
     }
 
-    const ext = path.extname(filename || filePath || '').toLowerCase();
-    const baseName = path.basename(filename || filePath || '');
+    let actualFilePath = filePath;
+    let actualFilename = filename;
+
+    if (filePath && filename) {
+      try {
+        const stats = await fs.stat(filePath);
+        if (stats.isDirectory()) {
+          actualFilePath = path.join(filePath, filename);
+          console.log(`[DocumentParser] filePath 是目录，拼接完整路径: ${actualFilePath}`);
+          
+          const combinedStats = await fs.stat(actualFilePath);
+          if (combinedStats.isDirectory()) {
+            return {
+              success: false,
+              error: `拼接后的路径 ${actualFilePath} 仍然是目录`,
+              hint: '请提供具体的文件路径',
+              filePath: actualFilePath,
+              isDirectory: true,
+            };
+          }
+        }
+      } catch (error) {
+        console.log(`[DocumentParser] 无法检查路径，使用原始 filePath: ${filePath}`);
+      }
+    }
+
+    const ext = path.extname(actualFilename || actualFilePath || '').toLowerCase();
+    const baseName = path.basename(actualFilename || actualFilePath || '');
     
     const mimeType = MIME_TYPES[ext] || 'application/octet-stream';
     const category = FILE_CATEGORIES[ext] || 'unknown';
@@ -73,17 +99,30 @@ export const documentParser: BuiltinToolFunction = async (input) => {
 
     const result: Record<string, any> = {
       success: true,
-      filename: filename || baseName,
-      filePath: filePath || null,
+      filename: actualFilename || baseName,
+      filePath: actualFilePath || null,
       extension: ext || null,
       mimeType,
       category,
       isSupported: !!MIME_TYPES[ext],
     };
 
-    if (filePath) {
+    if (actualFilePath) {
       try {
-        const stats = await fs.stat(filePath);
+        const stats = await fs.stat(actualFilePath);
+        if (stats.isDirectory()) {
+          return {
+            success: false,
+            error: `路径 ${actualFilePath} 是目录而不是文件`,
+            hint: '请提供具体的文件路径，而不是目录路径',
+            filename: actualFilename || baseName,
+            filePath: actualFilePath,
+            extension: ext || null,
+            mimeType,
+            category,
+            isDirectory: true,
+          };
+        }
         result.fileSize = stats.size;
         result.fileSizeFormatted = formatFileSize(stats.size);
         result.createdAt = stats.birthtime;
@@ -97,7 +136,7 @@ export const documentParser: BuiltinToolFunction = async (input) => {
 
     if (parseContent || content) {
       console.log(`[DocumentParser] 开始解析内容...`);
-      result.parsed = await parseDocumentContent(filePath, content, ext);
+      result.parsed = await parseDocumentContent(actualFilePath, content, ext);
       console.log(`[DocumentParser] 解析完成:`, {
         hasError: !!result.parsed.error,
         textLength: result.parsed.text?.length || 0,
@@ -129,7 +168,20 @@ async function parseDocumentContent(
   if (content) {
     buffer = Buffer.from(content, 'base64');
   } else if (filePath) {
-    buffer = await fs.readFile(filePath);
+    try {
+      const stats = await fs.stat(filePath);
+      if (stats.isDirectory()) {
+        return { 
+          error: `路径 ${filePath} 是目录而不是文件`,
+          hint: '请提供具体的文件路径，而不是目录路径'
+        };
+      }
+      buffer = await fs.readFile(filePath);
+    } catch (error) {
+      return { 
+        error: `无法读取文件 ${filePath}: ${error instanceof Error ? error.message : '未知错误'}` 
+      };
+    }
   }
 
   if (!buffer) {

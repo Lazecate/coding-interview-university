@@ -4,7 +4,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url      = "postgresql://postgres:postgres@localhost:5432/utenon"
 }
 
 model Agent {
@@ -60,6 +60,7 @@ model Tool {
   description String?
   category    String   // data, compute, integration, system
   config      Json     // Tool 配置（输入输出schema、执行配置等）
+  code        String?  @db.Text // 执行函数代码（plugin 类型工具）
   status      String   @default("active")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

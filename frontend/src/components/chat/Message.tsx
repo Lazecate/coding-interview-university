@@ -3,6 +3,7 @@
  * 消息展示组件，支持用户/Agent/系统/错误消息
  * 支持 Markdown 渲染（表格、代码块、列表等）
  * 支持复制和语音播放
+ * 支持图表数据渲染（chartData）
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import { Card, Typography, Space, Tag, Tooltip, Button, Slider, message as antdMessage } from 'antd';
@@ -15,7 +16,24 @@ import {
   SoundOutlined,
   PauseOutlined,
 } from '@ant-design/icons';
-import type { Message, MessageRole } from '../../types';
+import {
+  LineChart,
+  Line,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  Legend,
+  ResponsiveContainer,
+  Cell,
+} from 'recharts';
+import type { Message, MessageRole, ChartData } from '../../types';
 
 const { Text } = Typography;
 
@@ -24,6 +42,200 @@ const roleConfig: Record<MessageRole, { icon: React.ReactNode; color: string; la
   agent: { icon: <RobotOutlined />, color: '#52C41A', label: 'Agent' },
   system: { icon: <InfoCircleOutlined />, color: '#FAAD14', label: '系统' },
   error: { icon: <CloseCircleOutlined />, color: '#FF4D4F', label: '错误' },
+};
+
+/**
+ * 图表颜色配置
+ */
+const CHART_COLORS = ['#1677FF', '#52C41A', '#FAAD14', '#FF4D4F', '#722ED1', '#13C2C2', '#EB2F96', '#FA541C'];
+
+/**
+ * 图表渲染组件
+ * @param chartData - 图表数据
+ * @returns 渲染的图表组件
+ */
+const ChartRenderer: React.FC<{ chartData: ChartData }> = ({ chartData }) => {
+  if (!chartData) return null;
+
+  // 处理 data 格式（直接的数据数组）
+  if (chartData.data && Array.isArray(chartData.data)) {
+    const data = chartData.data;
+    const keys = data.length > 0 ? Object.keys(data[0]).filter(k => k !== 'name' && k !== 'label') : [];
+    const nameKey = Object.keys(data[0] || {}).find(k => k === 'name' || k === 'label') || 'name';
+    const chartType = chartData.type || 'bar';
+
+    return (
+      <div style={{ width: '100%', height: 300, margin: '12px 0' }}>
+        <ResponsiveContainer>
+          {chartType === 'line' ? (
+            <LineChart data={data}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey={nameKey} />
+              <YAxis />
+              <RechartsTooltip />
+              <Legend />
+              {keys.map((key, index) => (
+                <Line
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  stroke={CHART_COLORS[index % CHART_COLORS.length]}
+                  strokeWidth={2}
+                />
+              ))}
+            </LineChart>
+          ) : chartType === 'area' ? (
+            <AreaChart data={data}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey={nameKey} />
+              <YAxis />
+              <RechartsTooltip />
+              <Legend />
+              {keys.map((key, index) => (
+                <Area
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  fill={CHART_COLORS[index % CHART_COLORS.length]}
+                  stroke={CHART_COLORS[index % CHART_COLORS.length]}
+                  fillOpacity={0.3}
+                />
+              ))}
+            </AreaChart>
+          ) : chartType === 'pie' ? (
+            <PieChart>
+              <Pie
+                data={data}
+                dataKey={keys[0] || 'value'}
+                nameKey={nameKey}
+                cx="50%"
+                cy="50%"
+                outerRadius={80}
+                label
+              >
+                {data.map((_, index) => (
+                  <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                ))}
+              </Pie>
+              <RechartsTooltip />
+              <Legend />
+            </PieChart>
+          ) : (
+            <BarChart data={data}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey={nameKey} />
+              <YAxis />
+              <RechartsTooltip />
+              <Legend />
+              {keys.map((key, index) => (
+                <Bar
+                  key={key}
+                  dataKey={key}
+                  fill={CHART_COLORS[index % CHART_COLORS.length]}
+                />
+              ))}
+            </BarChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  // 处理 labels + datasets 格式
+  if (chartData.labels && chartData.datasets) {
+    const { labels, datasets } = chartData;
+    const transformedData = labels.map((label, index) => {
+      const point: Record<string, any> = { name: label };
+      datasets.forEach((dataset) => {
+        point[dataset.label || 'value'] = dataset.data[index];
+      });
+      return point;
+    });
+
+    const chartType = datasets[0]?.type || chartData.type || 'bar';
+
+    return (
+      <div style={{ width: '100%', height: 300, margin: '12px 0' }}>
+        <ResponsiveContainer>
+          {chartType === 'line' ? (
+            <LineChart data={transformedData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="name" />
+              <YAxis />
+              <RechartsTooltip />
+              <Legend />
+              {datasets.map((dataset, index) => (
+                <Line
+                  key={index}
+                  type="monotone"
+                  dataKey={dataset.label || 'value'}
+                  stroke={dataset.borderColor || CHART_COLORS[index % CHART_COLORS.length]}
+                  strokeWidth={2}
+                />
+              ))}
+            </LineChart>
+          ) : chartType === 'area' ? (
+            <AreaChart data={transformedData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="name" />
+              <YAxis />
+              <RechartsTooltip />
+              <Legend />
+              {datasets.map((dataset, index) => (
+                <Area
+                  key={index}
+                  type="monotone"
+                  dataKey={dataset.label || 'value'}
+                  fill={dataset.backgroundColor || CHART_COLORS[index % CHART_COLORS.length]}
+                  stroke={dataset.borderColor || CHART_COLORS[index % CHART_COLORS.length]}
+                  fillOpacity={0.3}
+                />
+              ))}
+            </AreaChart>
+          ) : chartType === 'pie' ? (
+            <PieChart>
+              <Pie
+                data={transformedData}
+                dataKey={datasets[0]?.label || 'value'}
+                nameKey="name"
+                cx="50%"
+                cy="50%"
+                outerRadius={80}
+                label
+              >
+                {transformedData.map((_, index) => (
+                  <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                ))}
+              </Pie>
+              <RechartsTooltip />
+              <Legend />
+            </PieChart>
+          ) : (
+            <BarChart data={transformedData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="name" />
+              <YAxis />
+              <RechartsTooltip />
+              <Legend />
+              {datasets.map((dataset, index) => (
+                <Bar
+                  key={index}
+                  dataKey={dataset.label || 'value'}
+                  fill={dataset.backgroundColor || CHART_COLORS[index % CHART_COLORS.length]}
+                />
+              ))}
+            </BarChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ padding: 16, background: '#f5f5f5', borderRadius: 8, margin: '12px 0' }}>
+      <Text type="secondary">图表数据格式不正确，无法渲染</Text>
+    </div>
+  );
 };
 
 const parseTable = (tableText: string, keyBase: number): React.ReactNode => {
@@ -257,13 +469,6 @@ const renderInline = (text: string): React.ReactNode => {
   let key = 0;
   let remaining = text;
 
-  const patterns = [
-    { regex: /`([^`]+)`/g, type: 'code' },
-    { regex: /\*\*([^*]+)\*\*/g, type: 'bold' },
-    { regex: /\*([^*]+)\*/g, type: 'italic' },
-    { regex: /\[([^\]]+)\]\(([^)]+)\)/g, type: 'link' },
-  ];
-
   interface Match {
     index: number;
     length: number;
@@ -271,10 +476,53 @@ const renderInline = (text: string): React.ReactNode => {
     content: string[];
   }
 
+  const findImageMatch = (str: string): Match | null => {
+    const imageStart = str.indexOf('![');
+    if (imageStart === -1) return null;
+    
+    const altStart = imageStart + 2;
+    const altEnd = str.indexOf('](', altStart);
+    if (altEnd === -1) return null;
+    
+    const alt = str.slice(altStart, altEnd);
+    const srcStart = altEnd + 2;
+    
+    let srcEnd = srcStart;
+    let parenCount = 1;
+    while (srcEnd < str.length && parenCount > 0) {
+      if (str[srcEnd] === '(') parenCount++;
+      else if (str[srcEnd] === ')') parenCount--;
+      if (parenCount > 0) srcEnd++;
+    }
+    
+    if (parenCount !== 0) return null;
+    
+    const src = str.slice(srcStart, srcEnd);
+    
+    return {
+      index: imageStart,
+      length: srcEnd - imageStart + 1,
+      type: 'image',
+      content: [alt, src],
+    };
+  };
+
+  const patterns = [
+    { regex: /`([^`]+)`/g, type: 'code' },
+    { regex: /\*\*([^*]+)\*\*/g, type: 'bold' },
+    { regex: /\*([^*]+)\*/g, type: 'italic' },
+    { regex: /\[([^\]]+)\]\(([^)]+)\)/g, type: 'link' },
+  ];
+
   let hasMatches = true;
   while (hasMatches && remaining) {
     hasMatches = false;
     let earliestMatch: Match | null = null;
+
+    const imageMatch = findImageMatch(remaining);
+    if (imageMatch) {
+      earliestMatch = imageMatch;
+    }
 
     for (const { regex, type } of patterns) {
       regex.lastIndex = 0;
@@ -318,6 +566,26 @@ const renderInline = (text: string): React.ReactNode => {
           break;
         case 'italic':
           parts.push(<em key={key++}>{earliestMatch.content[0]}</em>);
+          break;
+        case 'image':
+          const imgSrc = earliestMatch.content[1];
+          const imgAlt = earliestMatch.content[0] || '图片';
+          const isBase64 = imgSrc.startsWith('data:image/');
+          parts.push(
+            <img
+              key={key++}
+              src={imgSrc}
+              alt={imgAlt}
+              style={{
+                maxWidth: '100%',
+                maxHeight: isBase64 ? 400 : 300,
+                borderRadius: 8,
+                margin: '8px 0',
+                display: 'block',
+                boxShadow: isBase64 ? '0 2px 8px rgba(0,0,0,0.1)' : 'none',
+              }}
+            />
+          );
           break;
         case 'link':
           parts.push(
@@ -421,6 +689,114 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   const isPlaying = playingMessageId === msg.id;
 
+  /**
+   * 从消息内容中提取 chartData 和图片
+   * 支持从 JSON 代码块或纯 JSON 中提取
+   */
+  const extractChartData = useCallback((content: string): { 
+    chartData: ChartData | null; 
+    images: Array<{ src: string; alt: string }>;
+    cleanContent: string 
+  } => {
+    const images: Array<{ src: string; alt: string }> = [];
+    let cleanContent = content;
+
+    // 尝试从 JSON 代码块中提取
+    const jsonBlockMatch = content.match(/```json\s*([\s\S]*?)```/);
+    if (jsonBlockMatch) {
+      try {
+        const parsed = JSON.parse(jsonBlockMatch[1].trim());
+        
+        // 提取 chartData
+        if (parsed.chartData) {
+          cleanContent = content.replace(jsonBlockMatch[0], '').trim();
+          return { chartData: parsed.chartData, images: [], cleanContent };
+        }
+        
+        // 提取图片字段（如 chartImage, image, graph 等）
+        const imageFields = Object.keys(parsed).filter(
+          key => key.toLowerCase().includes('image') || 
+                 key.toLowerCase().includes('chart') ||
+                 key.toLowerCase().includes('graph') ||
+                 key.toLowerCase().includes('picture') ||
+                 key.toLowerCase().includes('photo')
+        );
+        
+        for (const field of imageFields) {
+          const imageData = parsed[field];
+          if (imageData && typeof imageData === 'string' && 
+              (imageData.startsWith('data:image') || imageData.length > 100)) {
+            images.push({
+              src: imageData.startsWith('data:image') ? imageData : `data:image/png;base64,${imageData}`,
+              alt: field,
+            });
+          }
+        }
+        
+        // 如果有图片，移除 JSON 代码块，保留其他字段
+        if (images.length > 0) {
+          const otherFields = Object.entries(parsed)
+            .filter(([key]) => !imageFields.includes(key))
+            .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
+            .join('\n');
+          
+          cleanContent = otherFields ? `${otherFields}\n\n${content.replace(jsonBlockMatch[0], '').trim()}` : content.replace(jsonBlockMatch[0], '').trim();
+          return { chartData: null, images, cleanContent };
+        }
+      } catch {
+        // JSON 解析失败，继续尝试其他方式
+      }
+    }
+
+    // 尝试从消息元数据中提取
+    if (msg.metadata?.chartData) {
+      return { chartData: msg.metadata.chartData as ChartData, images: [], cleanContent };
+    }
+
+    // 检查是否是纯 JSON 内容（工具执行结果）
+    if (content.trim().startsWith('{') && content.trim().endsWith('}')) {
+      try {
+        const parsed = JSON.parse(content.trim());
+        
+        // 提取图片字段
+        const imageFields = Object.keys(parsed).filter(
+          key => key.toLowerCase().includes('image') || 
+                 key.toLowerCase().includes('chart') ||
+                 key.toLowerCase().includes('graph') ||
+                 key.toLowerCase().includes('picture') ||
+                 key.toLowerCase().includes('photo')
+        );
+        
+        for (const field of imageFields) {
+          const imageData = parsed[field];
+          if (imageData && typeof imageData === 'string' && 
+              (imageData.startsWith('data:image') || imageData.length > 100)) {
+            images.push({
+              src: imageData.startsWith('data:image') ? imageData : `data:image/png;base64,${imageData}`,
+              alt: field,
+            });
+          }
+        }
+        
+        // 如果有图片，构建新的内容
+        if (images.length > 0) {
+          const otherFields = Object.entries(parsed)
+            .filter(([key]) => !imageFields.includes(key))
+            .map(([key, value]) => `**${key}**: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
+            .join('\n');
+          
+          return { chartData: null, images, cleanContent: otherFields || '' };
+        }
+      } catch {
+        // 不是有效的 JSON
+      }
+    }
+
+    return { chartData: null, images: [], cleanContent };
+  }, [msg.metadata]);
+
+  const { chartData, images, cleanContent: finalContent } = extractChartData(msg.content);
+
   return (
     <Card
       size="small"
@@ -454,8 +830,35 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         </Space>
 
         <div style={{ lineHeight: 1.6, overflowX: 'auto' }}>
-          {renderMarkdown(msg.content)}
+          {renderMarkdown(finalContent)}
         </div>
+
+        {/* 渲染提取的图片 */}
+        {images.length > 0 && (
+          <div style={{ marginTop: 8 }}>
+            {images.map((img, index) => (
+              <img
+                key={index}
+                src={img.src}
+                alt={img.alt}
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: 400,
+                  borderRadius: 8,
+                  marginBottom: index < images.length - 1 ? 8 : 0,
+                  display: 'block',
+                  boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+                }}
+              />
+            ))}
+          </div>
+        )}
+
+        {chartData && (
+          <div style={{ marginTop: 8 }}>
+            <ChartRenderer chartData={chartData} />
+          </div>
+        )}
 
         <Space style={{ justifyContent: 'flex-end', width: '100%' }}>
           {msg.role === 'agent' && (

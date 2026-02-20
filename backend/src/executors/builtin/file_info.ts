@@ -92,8 +92,34 @@ export const fileInfo: BuiltinToolFunction = async (input) => {
       };
     }
 
-    const ext = path.extname(filename || filePath || '').toLowerCase();
-    const baseName = path.basename(filename || filePath || '');
+    let actualFilePath = filePath;
+    let actualFilename = filename;
+
+    if (filePath && filename) {
+      try {
+        const stats = await fs.stat(filePath);
+        if (stats.isDirectory()) {
+          actualFilePath = path.join(filePath, filename);
+          console.log(`[FileInfo] filePath 是目录，拼接完整路径: ${actualFilePath}`);
+          
+          const combinedStats = await fs.stat(actualFilePath);
+          if (combinedStats.isDirectory()) {
+            return {
+              success: false,
+              error: `拼接后的路径 ${actualFilePath} 仍然是目录`,
+              hint: '请提供具体的文件路径',
+              filePath: actualFilePath,
+              isDirectory: true,
+            };
+          }
+        }
+      } catch (error) {
+        console.log(`[FileInfo] 无法检查路径，使用原始 filePath: ${filePath}`);
+      }
+    }
+
+    const ext = path.extname(actualFilename || actualFilePath || '').toLowerCase();
+    const baseName = path.basename(actualFilename || actualFilePath || '');
     
     const mimeType = MIME_TYPES[ext] || 'application/octet-stream';
     const category = FILE_CATEGORIES[ext] || 'unknown';
@@ -108,8 +134,8 @@ export const fileInfo: BuiltinToolFunction = async (input) => {
 
     const result: Record<string, any> = {
       success: true,
-      filename: filename || baseName,
-      filePath: filePath || null,
+      filename: actualFilename || baseName,
+      filePath: actualFilePath || null,
       extension: ext || null,
       mimeType,
       category,
@@ -117,9 +143,9 @@ export const fileInfo: BuiltinToolFunction = async (input) => {
       isSupported: !!MIME_TYPES[ext],
     };
 
-    if (filePath) {
+    if (actualFilePath) {
       try {
-        const stats = await fs.stat(filePath);
+        const stats = await fs.stat(actualFilePath);
         result.fileSize = stats.size;
         result.fileSizeFormatted = formatFileSize(stats.size);
         result.createdAt = stats.birthtime;

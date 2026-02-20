@@ -55,6 +55,7 @@ export interface Agent {
   name: string;
   description?: string;
   type: AgentType;
+  subType?: 'tool_creator' | 'skill_creator';
   config: AgentConfig;
   status: AgentStatus;
   isSystem?: boolean;
@@ -72,6 +73,7 @@ export interface CreateAgentInput {
 
 export interface UpdateAgentInput {
   name?: string;
+  type?: AgentType;
   description?: string;
   config?: Partial<AgentConfig>;
   status?: AgentStatus;

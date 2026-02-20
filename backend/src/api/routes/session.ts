@@ -52,7 +52,11 @@ export async function sessionRoutes(app: FastifyInstance) {
 
   app.post('/api/sessions/:id/messages', async (request, reply) => {
     const params = request.params as { id: string };
-    const body = request.body as { content: string; stream?: boolean };
+    const body = request.body as { 
+      content: string; 
+      stream?: boolean;
+      files?: Array<{ name: string; path: string }>;
+    };
 
     app.log.info({ sessionId: params.id, body }, 'Received message request');
 
@@ -71,6 +75,7 @@ export async function sessionRoutes(app: FastifyInstance) {
         for await (const chunk of chatService.chatStream(session.agentId, {
           sessionId: params.id,
           message: body.content,
+          files: body.files,
         })) {
           reply.raw.write(`data: ${JSON.stringify(chunk)}\n\n`);
         }
@@ -89,6 +94,7 @@ export async function sessionRoutes(app: FastifyInstance) {
       const response = await chatService.chat(session.agentId, {
         sessionId: params.id,
         message: body.content,
+        files: body.files,
       });
 
       app.log.info({ response }, 'Chat response received');

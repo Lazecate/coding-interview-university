@@ -2,6 +2,7 @@ import type { ToolExecutionResult, ToolDefinition, ToolExecutionRequest } from '
 import { toolRegistry } from './tool.registry.js';
 import { toolService } from '../services/tool.service.js';
 import { BuiltinExecutor } from './builtin.executor.js';
+import { PluginExecutor } from './plugin.executor.js';
 import { PythonExecutor } from './python.executor.js';
 import { JavaScriptExecutor } from './javascript.executor.js';
 import { prisma } from '../config/database.js';
@@ -17,16 +18,31 @@ export class ToolExecutor {
   async execute(request: ToolExecutionRequest): Promise<ToolExecutionResult> {
     const { toolId, input, agentId, sessionId } = request;
 
+    console.log('[ToolExecutor] Execute request:', { toolId, input, agentId, sessionId });
+
     let definition = toolRegistry.getTool(toolId);
     let isBuiltin = false;
 
+    console.log('[ToolExecutor] Definition from registry:', definition ? {
+      id: definition.id,
+      name: definition.name,
+      executionType: definition.execution.type,
+    } : null);
+
     if (definition && definition.execution.type === 'builtin') {
       isBuiltin = true;
+      console.log('[ToolExecutor] Tool is builtin');
     } else if (!definition) {
       definition = await toolRegistry.loadTool(toolId) || undefined;
+      console.log('[ToolExecutor] Loaded definition from service:', definition ? {
+        id: definition.id,
+        name: definition.name,
+        executionType: definition.execution.type,
+      } : null);
     }
 
     if (!definition) {
+      console.error('[ToolExecutor] Tool not found:', toolId);
       return {
         success: false,
         error: `Tool not found: ${toolId}`,
@@ -36,6 +52,7 @@ export class ToolExecutor {
 
     if (!isBuiltin) {
       const isAvailable = await toolService.isAvailable(toolId);
+      console.log('[ToolExecutor] Tool availability:', isAvailable);
       if (!isAvailable) {
         return {
           success: false,
@@ -46,7 +63,10 @@ export class ToolExecutor {
     }
 
     const executor = this.getExecutor(definition);
+    console.log('[ToolExecutor] Using executor:', executor.constructor.name);
+    
     const result = await executor.execute(input);
+    console.log('[ToolExecutor] Execution result:', result);
 
     await this.recordExecution({
       toolId,
@@ -72,10 +92,9 @@ export class ToolExecutor {
       case 'builtin':
         return new BuiltinExecutor(definition);
       case 'plugin':
-        if (definition.execution.runtime === 'python') {
-          return new PythonExecutor(definition);
-        }
-        return new JavaScriptExecutor(definition);
+        return new PluginExecutor(definition);
+      case 'python':
+        return new PythonExecutor(definition);
       case 'remote':
         throw new Error('Remote execution not implemented yet');
       default:
@@ -97,9 +116,26 @@ export class ToolExecutor {
     duration: number;
   }) {
     try {
+      // 只有当 agentId 存在且有效时才创建执行记录
+      if (!params.agentId) {
+        console.log('[ToolExecutor] Skipping execution record: no agentId provided');
+        return;
+      }
+
+      // 验证 agentId 是否存在
+      const agentExists = await prisma.agent.findUnique({
+        where: { id: params.agentId },
+        select: { id: true },
+      });
+
+      if (!agentExists) {
+        console.log(`[ToolExecutor] Skipping execution record: agent ${params.agentId} does not exist`);
+        return;
+      }
+
       await prisma.execution.create({
         data: {
-          agentId: params.agentId || 'system',
+          agentId: params.agentId,
           sessionId: params.sessionId || null,
           toolId: params.toolId,
           type: 'tool',
@@ -110,8 +146,9 @@ export class ToolExecutor {
           duration: params.duration,
         },
       });
-    } catch {
+    } catch (error) {
       // 忽略记录错误，不影响主流程
+      console.error('[ToolExecutor] Failed to record execution:', error);
     }
   }
 }

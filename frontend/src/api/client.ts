@@ -53,30 +53,36 @@ const request = async <T>(
   const controller = createAbortController(timeout);
 
   const hasBody = init.body !== undefined && init.body !== null;
+  const isFormData = init.body instanceof FormData;
 
   const response = await fetch(url, {
     ...init,
     signal: controller.signal,
     headers: {
-      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      ...(hasBody && !isFormData ? { 'Content-Type': 'application/json' } : {}),
       ...init.headers,
     },
   });
 
-  const data = await response.json();
+  let data: any = null;
+  if (response.status === 204) {
+    data = null;
+  } else {
+    data = await response.json();
+  }
 
   if (!response.ok) {
     throw new ApiError(
-      data.message || data.error || `HTTP Error: ${response.status}`,
+      data?.message || data?.error || `HTTP Error: ${response.status}`,
       response.status,
-      data.code
+      data?.code
     );
   }
 
   return {
     data,
     status: response.status,
-    message: data.message,
+    message: data?.message,
   };
 };
 
@@ -84,12 +90,14 @@ export const httpClient = {
   get: <T>(endpoint: string, config?: RequestConfig) =>
     request<T>(endpoint, { ...config, method: 'GET' }),
 
-  post: <T>(endpoint: string, body?: unknown, config?: RequestConfig) =>
-    request<T>(endpoint, {
+  post: <T>(endpoint: string, body?: unknown, config?: RequestConfig) => {
+    const isFormData = body instanceof FormData;
+    return request<T>(endpoint, {
       ...config,
       method: 'POST',
-      body: body ? JSON.stringify(body) : undefined,
-    }),
+      body: isFormData ? body : (body ? JSON.stringify(body) : undefined),
+    });
+  },
 
   put: <T>(endpoint: string, body?: unknown, config?: RequestConfig) =>
     request<T>(endpoint, {

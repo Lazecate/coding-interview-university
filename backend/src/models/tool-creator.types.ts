@@ -4,7 +4,7 @@
  */
 
 export type ToolCategory = 'compute' | 'data' | 'system' | 'network' | 'file' | 'custom';
-export type ExecutionType = 'builtin' | 'plugin' | 'remote';
+export type ExecutionType = 'builtin' | 'plugin' | 'python' | 'remote';
 
 export interface ToolProperties {
   name: string;
@@ -80,6 +80,11 @@ export interface ToolCreationResult {
   error?: string;
   duplicateCheck?: DuplicateCheckResult;
   session?: ToolCreationSession;
+  generatedCode?: string;
+  savedConfig?: {
+    inputSchema?: Record<string, unknown>;
+    outputSchema?: Record<string, unknown>;
+  };
 }
 
 export interface IntentAnalysis {

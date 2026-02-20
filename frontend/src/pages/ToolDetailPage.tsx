@@ -15,14 +15,17 @@ import {
   Alert,
   Divider,
   Table,
+  Popconfirm,
+  message,
 } from 'antd';
 import {
   ArrowLeftOutlined,
   PlayCircleOutlined,
   ToolOutlined,
   EditOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toolApi } from '../api';
 
 const { Title, Text } = Typography;
@@ -48,6 +51,7 @@ const categoryLabels: Record<string, string> = {
 export const ToolDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const { data: tool, isLoading, error } = useQuery({
     queryKey: ['tool', id],
@@ -56,6 +60,18 @@ export const ToolDetailPage: React.FC = () => {
       return response.data;
     },
     enabled: !!id,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (toolId: string) => toolApi.delete(toolId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tools'] });
+      message.success('删除成功');
+      navigate('/tools');
+    },
+    onError: (error: Error) => {
+      message.error(`删除失败: ${error.message}`);
+    },
   });
 
   if (isLoading) {
@@ -130,9 +146,22 @@ export const ToolDetailPage: React.FC = () => {
               测试工具
             </Button>
             {!(tool as any).isBuiltin && (
-              <Button icon={<EditOutlined />}>
-                编辑
-              </Button>
+              <>
+                <Button icon={<EditOutlined />}>
+                  编辑
+                </Button>
+                <Popconfirm
+                  title="确定删除?"
+                  description="删除后无法恢复"
+                  onConfirm={() => deleteMutation.mutate(id!)}
+                  okText="确定"
+                  cancelText="取消"
+                >
+                  <Button danger icon={<DeleteOutlined />}>
+                    删除
+                  </Button>
+                </Popconfirm>
+              </>
             )}
           </Space>
         </div>
@@ -154,8 +183,8 @@ export const ToolDetailPage: React.FC = () => {
             </Tag>
           </Descriptions.Item>
           <Descriptions.Item label="执行类型">
-            <Tag color={execution.type === 'builtin' ? 'green' : execution.type === 'plugin' ? 'blue' : 'purple'}>
-              {execution.type === 'builtin' ? '内置' : execution.type === 'plugin' ? '插件' : '远程'}
+            <Tag color={execution.type === 'builtin' ? 'green' : execution.type === 'plugin' ? 'blue' : execution.type === 'python' ? 'orange' : 'purple'}>
+              {execution.type === 'builtin' ? '内置' : execution.type === 'plugin' ? '插件' : execution.type === 'python' ? 'Python' : '远程'}
             </Tag>
           </Descriptions.Item>
           <Descriptions.Item label="入口点">{execution.entrypoint || '-'}</Descriptions.Item>

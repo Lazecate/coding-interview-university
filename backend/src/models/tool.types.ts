@@ -6,7 +6,7 @@ export type ToolCategory = 'data' | 'compute' | 'integration' | 'system' | 'file
 /**
  * Tool 执行类型
  */
-export type ToolExecutionType = 'builtin' | 'plugin' | 'remote';
+export type ToolExecutionType = 'builtin' | 'plugin' | 'python' | 'remote';
 
 /**
  * Tool 执行配置
@@ -34,6 +34,7 @@ export interface ToolFileInput {
   enabled: boolean;
   multiple?: boolean;
   accept?: string;
+  outputField?: string;
 }
 
 /**
@@ -60,6 +61,7 @@ export interface ToolDefinition {
   outputSchema: JSONSchema;
   execution: ToolExecution;
   permissions: ToolPermissions;
+  fileInput?: ToolFileInput;
 }
 
 /**

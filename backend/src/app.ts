@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
+import staticPlugin from '@fastify/static';
 import { agentRoutes } from './api/routes/agent.js';
 import { sessionRoutes } from './api/routes/session.js';
 import { toolRoutes } from './api/routes/tool.js';
@@ -9,6 +10,9 @@ import { conversationRoutes } from './api/routes/conversation.js';
 import { fileRoutes } from './api/routes/file.js';
 import { toolCreatorRoutes } from './api/routes/tool-creator.js';
 import { registerBuiltinTools } from './executors/builtin/index.js';
+import { toolRegistry } from './executors/tool.registry.js';
+import path from 'path';
+import { existsSync, mkdirSync } from 'fs';
 
 /**
  * 创建 Fastify 应用实例
@@ -22,6 +26,22 @@ export async function createApp() {
 
   await app.register(cors, {
     origin: true,
+  });
+
+  // 确保上传目录存在
+  const uploadDir = path.join(process.cwd(), 'uploads');
+  if (!existsSync(uploadDir)) {
+    mkdirSync(uploadDir, { recursive: true });
+  }
+  const imagesDir = path.join(uploadDir, 'images');
+  if (!existsSync(imagesDir)) {
+    mkdirSync(imagesDir, { recursive: true });
+  }
+
+  // 注册静态文件服务
+  await app.register(staticPlugin, {
+    root: uploadDir,
+    prefix: '/uploads/',
   });
 
   app.get('/health', async () => {
@@ -42,6 +62,7 @@ export async function createApp() {
   await app.register(toolCreatorRoutes);
 
   registerBuiltinTools();
+  await toolRegistry.loadAllActive();
 
   return app;
 }

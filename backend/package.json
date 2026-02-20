@@ -11,7 +11,8 @@
     "lint": "eslint src/**/*.ts",
     "lint:fix": "eslint src/**/*.ts --fix",
     "format": "prettier --write \"src/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\""
+    "format:check": "prettier --check \"src/**/*.ts\"",
+    "studio": "npx prisma studio --url \"postgresql://postgres:postgres@localhost:5432/utenon\""
   },
   "keywords": [
     "agent",
@@ -24,7 +25,8 @@
     "@anthropic-ai/sdk": "^0.74.0",
     "@fastify/cors": "^10.1.0",
     "@fastify/multipart": "^9.4.0",
-    "@prisma/client": "^6.0.0",
+    "@fastify/static": "^9.0.0",
+    "@prisma/adapter-pg": "^7.4.0",
     "chardet": "^2.1.1",
     "cheerio": "^1.2.0",
     "csv-parser": "^3.2.0",
@@ -35,17 +37,19 @@
     "openai": "^6.21.0",
     "pdf-parse": "^2.4.5",
     "pdfjs-dist": "^5.4.624",
+    "pg": "^8.18.0",
     "playwright": "^1.58.2",
     "uuid": "^13.0.0"
   },
   "devDependencies": {
+    "@prisma/client": "^7.4.0",
     "@types/node": "^20.10.0",
     "@types/uuid": "^10.0.0",
     "@typescript-eslint/eslint-plugin": "^6.18.0",
     "@typescript-eslint/parser": "^6.18.0",
     "eslint": "^8.56.0",
     "prettier": "^3.2.0",
-    "prisma": "^6.0.0",
+    "prisma": "^7.4.0",
     "tsx": "^4.7.0",
     "typescript": "^5.3.0"
   }

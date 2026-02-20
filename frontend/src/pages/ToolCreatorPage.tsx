@@ -61,7 +61,7 @@ interface Conversation {
 }
 
 const SYSTEM_AGENT_CONFIG = {
-  id: 'system_tool_creator',
+  id: '001',
   name: '工具创建助手',
   description: '通过对话引导用户创建新工具',
   config: {
@@ -87,13 +87,25 @@ export const ToolCreatorPage: React.FC = () => {
   const [duplicates, setDuplicates] = useState<DuplicateTool[]>([]);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
 
+  const { data: agents = [] } = useQuery({
+    queryKey: ['agents'],
+    queryFn: async () => {
+      const response = await httpClient.get<{ items: any[] }>('/api/agents');
+      return response.data.items;
+    },
+  });
+
+  const toolCreatorAgent = agents.find((agent: any) => agent.isSystem && agent.subType === 'tool_creator');
+  const toolCreatorAgentId = toolCreatorAgent?.id;
+
   const { data: conversations = [], isLoading: conversationsLoading } = useQuery<Conversation[]>({
     queryKey: ['tool-creator-conversations'],
     queryFn: async () => {
-      const response = await httpClient.get<Conversation[]>('/api/conversations?agentId=system_tool_creator');
+      if (!toolCreatorAgentId) return [];
+      const response = await httpClient.get<Conversation[]>(`/api/conversations?agentId=${toolCreatorAgentId}`);
       return response.data;
     },
-    enabled: historyDrawerOpen,
+    enabled: historyDrawerOpen && !!toolCreatorAgentId,
   });
 
   const createSessionMutation = useMutation({

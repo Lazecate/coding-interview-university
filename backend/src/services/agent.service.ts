@@ -42,17 +42,46 @@ export class AgentService {
       const systemAgent = getSystemAgent(id);
       if (!systemAgent) return null;
       
-      const savedConfig = await this.getSystemAgentModelConfig(id);
+      const savedConfig = await this.getSystemAgentConfig(id);
+      
+      const mergedConfig: AgentConfig = {
+        ...systemAgent.config,
+      };
+
+      if (savedConfig) {
+        if (savedConfig.model && systemAgent.editable.model) {
+          mergedConfig.model = {
+            ...systemAgent.config.model,
+            ...savedConfig.model,
+          };
+        }
+
+        if (savedConfig.systemPrompt && systemAgent.editable.systemPrompt) {
+          mergedConfig.systemPrompt = savedConfig.systemPrompt;
+        }
+
+        if (savedConfig.capabilities && systemAgent.editable.capabilities) {
+          mergedConfig.capabilities = {
+            ...systemAgent.config.capabilities,
+            ...savedConfig.capabilities,
+          };
+        }
+
+        if (savedConfig.memory && systemAgent.editable.ui) {
+          mergedConfig.memory = {
+            ...systemAgent.config.memory,
+            ...savedConfig.memory,
+          };
+        }
+      }
       
       return {
         id: systemAgent.id,
         name: systemAgent.name,
-        type: 'tool' as AgentType,
+        type: 'system_agent' as AgentType,
+        subType: systemAgent.subType,
         description: systemAgent.description,
-        config: {
-          ...systemAgent.config,
-          model: savedConfig || systemAgent.config.model,
-        },
+        config: mergedConfig,
         status: 'active' as AgentStatus,
         isSystem: true,
         editable: systemAgent.editable,
@@ -92,16 +121,46 @@ export class AgentService {
 
     const systemAgents = options?.includeSystem !== false 
       ? await Promise.all(SYSTEM_AGENTS.map(async (sa) => {
-          const savedConfig = await this.getSystemAgentModelConfig(sa.id);
+          const savedConfig = await this.getSystemAgentConfig(sa.id);
+          
+          const mergedConfig: AgentConfig = {
+            ...sa.config,
+          };
+
+          if (savedConfig) {
+            if (savedConfig.model && sa.editable.model) {
+              mergedConfig.model = {
+                ...sa.config.model,
+                ...savedConfig.model,
+              };
+            }
+
+            if (savedConfig.systemPrompt && sa.editable.systemPrompt) {
+              mergedConfig.systemPrompt = savedConfig.systemPrompt;
+            }
+
+            if (savedConfig.capabilities && sa.editable.capabilities) {
+              mergedConfig.capabilities = {
+                ...sa.config.capabilities,
+                ...savedConfig.capabilities,
+              };
+            }
+
+            if (savedConfig.memory && sa.editable.ui) {
+              mergedConfig.memory = {
+                ...sa.config.memory,
+                ...savedConfig.memory,
+              };
+            }
+          }
+          
           return {
             id: sa.id,
             name: sa.name,
-            type: 'tool' as AgentType,
+            type: 'system_agent' as AgentType,
+            subType: sa.subType,
             description: sa.description,
-            config: {
-              ...sa.config,
-              model: savedConfig || sa.config.model,
-            },
+            config: mergedConfig,
             status: 'active' as AgentStatus,
             isSystem: true,
             editable: sa.editable,
@@ -127,8 +186,54 @@ export class AgentService {
         throw new Error('System agent not found');
       }
 
-      if (data.config?.model && systemAgent.editable.model) {
-        await this.saveSystemAgentModelConfig(id, data.config.model);
+      if (data.config) {
+        const savedConfig = await this.getSystemAgentConfig(id);
+        
+        const mergedConfig: AgentConfig = {
+          ...systemAgent.config,
+        };
+
+        if (savedConfig) {
+          mergedConfig.model = savedConfig.model || systemAgent.config.model;
+          mergedConfig.capabilities = savedConfig.capabilities || systemAgent.config.capabilities;
+          mergedConfig.memory = savedConfig.memory || systemAgent.config.memory;
+          mergedConfig.systemPrompt = savedConfig.systemPrompt;
+          mergedConfig.ui = savedConfig.ui || systemAgent.config.ui;
+        }
+
+        if (data.config.model && systemAgent.editable.model) {
+          mergedConfig.model = {
+            ...mergedConfig.model,
+            ...data.config.model,
+          };
+        }
+
+        if (data.config.systemPrompt !== undefined && data.config.systemPrompt !== '' && systemAgent.editable.systemPrompt) {
+          mergedConfig.systemPrompt = data.config.systemPrompt;
+        }
+
+        if (data.config.capabilities && systemAgent.editable.capabilities) {
+          mergedConfig.capabilities = {
+            ...mergedConfig.capabilities,
+            ...data.config.capabilities,
+          };
+        }
+
+        if (data.config.memory && systemAgent.editable.ui) {
+          mergedConfig.memory = {
+            ...mergedConfig.memory,
+            ...data.config.memory,
+          };
+        }
+
+        if (data.config.ui && systemAgent.editable.ui) {
+          mergedConfig.ui = {
+            ...mergedConfig.ui,
+            ...data.config.ui,
+          };
+        }
+
+        await this.saveSystemAgentConfig(id, mergedConfig);
       }
       
       return this.getById(id);
@@ -136,6 +241,7 @@ export class AgentService {
 
     const updateData: any = {};
     if (data.name !== undefined) updateData.name = data.name;
+    if (data.type !== undefined) updateData.type = data.type;
     if (data.description !== undefined) updateData.description = data.description;
     if (data.config !== undefined) updateData.config = data.config as any;
     if (data.status !== undefined) updateData.status = data.status;
@@ -154,6 +260,12 @@ export class AgentService {
       throw new Error('Cannot delete system agent');
     }
     
+    // 先删除相关的 conversations（由于外键约束）
+    await prisma.conversation.deleteMany({
+      where: { agentId: id },
+    });
+    
+    // 再删除 agent
     return prisma.agent.delete({
       where: { id },
     });
@@ -195,26 +307,26 @@ export class AgentService {
   }
 
   /**
-   * 保存系统 Agent 的模型配置
+   * 保存系统 Agent 的配置
    */
-  private async saveSystemAgentModelConfig(id: string, modelConfig: AgentConfig['model']): Promise<void> {
-    const key = `system_agent_model_${id}`;
+  private async saveSystemAgentConfig(id: string, config: AgentConfig): Promise<void> {
+    const key = `system_agent_config_${id}`;
     await prisma.systemConfig.upsert({
       where: { key },
-      create: { key, value: modelConfig as any },
-      update: { value: modelConfig as any },
+      create: { key, value: config as any },
+      update: { value: config as any },
     });
   }
 
   /**
-   * 获取系统 Agent 的模型配置
+   * 获取系统 Agent 的配置
    */
-  private async getSystemAgentModelConfig(id: string): Promise<AgentConfig['model'] | null> {
-    const key = `system_agent_model_${id}`;
+  private async getSystemAgentConfig(id: string): Promise<AgentConfig | null> {
+    const key = `system_agent_config_${id}`;
     const config = await prisma.systemConfig.findUnique({
       where: { key },
     });
-    return config?.value as AgentConfig['model'] | null;
+    return config?.value as AgentConfig | null;
   }
 }
 

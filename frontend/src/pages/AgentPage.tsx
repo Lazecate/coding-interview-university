@@ -100,6 +100,7 @@ const AgentPage: React.FC = () => {
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
+  const [originalConfig, setOriginalConfig] = useState<AgentConfig | null>(null);
   const [form] = Form.useForm();
   const [activeTab, setActiveTab] = useState('basic');
   const [selectedProviderId, setSelectedProviderId] = useState<string>('');
@@ -227,8 +228,11 @@ const AgentPage: React.FC = () => {
 
   const handleEdit = (agent: Agent) => {
     setEditingAgent(agent);
+    setOriginalConfig(agent.config);
     const providerId = agent.config?.model?.provider || '';
     setSelectedProviderId(providerId);
+    
+    const baseConfig = agent.isSystem ? ({} as Partial<AgentConfig>) : defaultConfig;
     
     form.setFieldsValue({
       name: agent.name,
@@ -236,22 +240,22 @@ const AgentPage: React.FC = () => {
       type: agent.type,
       status: agent.status,
       config: {
-        ...defaultConfig,
+        ...baseConfig,
         ...agent.config,
         model: {
-          ...defaultConfig.model,
+          ...baseConfig.model,
           ...agent.config?.model,
         },
         capabilities: {
-          ...defaultConfig.capabilities,
+          ...baseConfig.capabilities,
           ...agent.config?.capabilities,
         },
         memory: {
-          ...defaultConfig.memory,
+          ...baseConfig.memory,
           ...agent.config?.memory,
         },
         ui: {
-          ...defaultConfig.ui,
+          ...baseConfig.ui,
           ...agent.config?.ui,
         },
       },
@@ -270,6 +274,7 @@ const AgentPage: React.FC = () => {
       modelId: values.config?.model?.modelId || provider?.defaultModel || provider?.models?.[0] || '',
       temperature: values.config?.model?.temperature ?? provider?.temperature ?? 0.7,
       maxTokens: values.config?.model?.maxTokens ?? provider?.maxTokens ?? 4096,
+      timeout: values.config?.model?.timeout ?? 180,
     };
     
     console.log('[AgentPage] Submitting with model config:', modelConfig);
@@ -282,7 +287,7 @@ const AgentPage: React.FC = () => {
         allowedTools: values.config?.capabilities?.allowedTools || [],
       },
       memory: values.config?.memory || defaultConfig.memory,
-      systemPrompt: values.config?.systemPrompt || '',
+      systemPrompt: values.config?.systemPrompt ?? (editingAgent?.config?.systemPrompt ?? ''),
       ui: {
         ...defaultConfig.ui,
         ...values.config?.ui,
@@ -292,16 +297,19 @@ const AgentPage: React.FC = () => {
     const input: CreateAgentInput | UpdateAgentInput = {
       name: values.name,
       description: values.description,
-      type: values.type,
       config,
     };
 
     if (editingAgent) {
+      if (!editingAgent.isSystem) {
+        (input as UpdateAgentInput).type = values.type;
+      }
       if (values.status) {
         (input as UpdateAgentInput).status = values.status;
       }
       updateMutation.mutate({ id: editingAgent.id, input });
     } else {
+      (input as CreateAgentInput).type = values.type;
       createMutation.mutate(input as CreateAgentInput);
     }
   };
@@ -336,11 +344,11 @@ const AgentPage: React.FC = () => {
   };
 
   const handleOpenAgent = (agent: Agent) => {
-    if (agent.isSystem && agent.id === 'system_tool_creator') {
+    if (agent.isSystem && agent.subType === 'tool_creator') {
       navigate('/tools/creator');
       return;
     }
-    if (agent.isSystem && agent.id === 'system_skill_creator') {
+    if (agent.isSystem && agent.subType === 'skill_creator') {
       navigate('/skills/creator');
       return;
     }
@@ -575,6 +583,13 @@ const AgentPage: React.FC = () => {
                 label="最大 Tokens"
               >
                 <InputNumber min={1} max={128000} style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item
+                name={['config', 'model', 'timeout']}
+                label="超时时间 (秒)"
+                tooltip="LLM 请求超时时间，默认 180 秒"
+              >
+                <InputNumber min={10} max={600} style={{ width: '100%' }} />
               </Form.Item>
             </>
           )}

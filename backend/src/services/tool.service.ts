@@ -109,6 +109,7 @@ export class ToolService {
     const builtinItems = builtinToolIds.map(id => {
       const def = toolRegistry.getTool(id);
       if (!def) return null;
+      if (def.execution.type !== 'builtin') return null;
       return {
         id: def.id,
         name: def.name,
@@ -183,6 +184,26 @@ export class ToolService {
   async delete(id: string) {
     return prisma.tool.delete({
       where: { id },
+    });
+  }
+
+  /**
+   * 更新 Tool 代码
+   */
+  async updateCode(id: string, code: string) {
+    const tool = await prisma.tool.findUnique({
+      where: { id },
+    });
+
+    if (!tool) {
+      throw new Error('Tool not found');
+    }
+
+    return prisma.tool.update({
+      where: { id },
+      data: {
+        code: code,
+      },
     });
   }
 

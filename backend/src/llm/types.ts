@@ -4,6 +4,32 @@
 export interface Message {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  toolCalls?: ToolCall[];
+  toolCallId?: string;
+}
+
+/**
+ * Tool 调用
+ */
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+/**
+ * Tool 定义
+ */
+export interface ToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
 }
 
 /**
@@ -16,6 +42,8 @@ export interface ChatParams {
   maxTokens?: number;
   topP?: number;
   stream?: boolean;
+  tools?: ToolDefinition[];
+  toolChoice?: 'auto' | 'none' | { type: 'function'; function: { name: string } };
   /** Provider 特定参数 */
   options?: Record<string, unknown>;
 }
@@ -29,6 +57,7 @@ export interface ChatResponse {
   content: string;
   /** 思考链内容（支持 thinking 模型） */
   reasoningContent?: string;
+  toolCalls?: ToolCall[];
   usage: {
     promptTokens: number;
     completionTokens: number;
@@ -44,6 +73,7 @@ export interface StreamChunk {
   delta: string;
   /** 思考链增量内容 */
   reasoningDelta?: string;
+  toolCallDeltas?: ToolCall[];
   isFinal: boolean;
 }
 

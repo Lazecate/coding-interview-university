@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { toolService } from '../../services/tool.service.js';
 import { toolExecutor } from '../../executors/tool.executor.js';
+import { toolRegistry } from '../../executors/tool.registry.js';
 import type { CreateToolRequest, UpdateToolRequest, ToolExecutionRequest } from '../../models/tool.types.js';
 
 /**
@@ -79,10 +80,40 @@ export async function toolRoutes(app: FastifyInstance) {
     const params = request.params as { id: string };
 
     try {
+      const tool = await toolService.getById(params.id);
+      
+      if (!tool) {
+        return reply.code(404).send({ error: 'Tool not found' });
+      }
+      
+      // 获取工具配置以检查执行类型
+      const config = tool.config as any;
+      const executionType = config.execution?.type;
+      
+      // 只允许删除非内置工具
+      if (executionType === 'builtin') {
+        return reply.code(400).send({ error: 'Cannot delete builtin tool. Only plugin/python tools can be deleted.' });
+      }
+      
+      // 从数据库删除
       await toolService.delete(params.id);
+      
+      // 从内存注册表中清除
+      toolRegistry.unregister(params.id);
+      
+      // 根据执行类型从相应的注册表中删除
+      if (executionType === 'plugin') {
+        toolRegistry.unregisterPlugin(params.id);
+      }
+      // python 类型的工具不需要从 pluginFunctions 中删除
+      // 因为它们是通过 PythonExecutor 动态执行的
+      
+      console.log(`[ToolRoutes] Deleted tool: ${params.id}, type: ${executionType}`);
+      
       return reply.code(204).send();
     } catch (error) {
-      return reply.code(404).send({ error: 'Tool not found' });
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      return reply.code(404).send({ error: message });
     }
   });
 

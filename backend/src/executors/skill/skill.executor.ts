@@ -4,6 +4,8 @@ import type {
   SkillDefinition,
   ExecutionContext,
   StepResult,
+  ProgressCallback,
+  ExecutionEvent,
 } from '../../models/skill.types.js';
 import { skillService } from '../../services/skill.service.js';
 import { workflowParser } from './workflow.parser.js';
@@ -17,7 +19,10 @@ export class SkillExecutor {
   /**
    * 执行 Skill
    */
-  async execute(request: SkillExecutionRequest): Promise<SkillExecutionResult> {
+  async execute(
+    request: SkillExecutionRequest,
+    onProgress?: ProgressCallback
+  ): Promise<SkillExecutionResult> {
     const { skillId, workflowId, input, agentId, sessionId } = request;
     const startTime = Date.now();
 
@@ -48,6 +53,24 @@ export class SkillExecutor {
       );
     }
 
+    this.emitProgress(onProgress, {
+      type: 'skill_start',
+      timestamp: Date.now(),
+      data: {
+        skillId,
+        skillName: definition.name,
+      },
+    });
+
+    this.emitProgress(onProgress, {
+      type: 'workflow_selected',
+      timestamp: Date.now(),
+      data: {
+        workflowId: targetWorkflowId,
+        workflowName: workflow.name,
+      },
+    });
+
     const validation = workflowParser.validate(workflow);
     if (!validation.valid) {
       return this.createErrorResult(
@@ -67,13 +90,14 @@ export class SkillExecutor {
       sessionId,
       variables: { ...input },
       input,
+      outputFields: {},
     };
 
     const stepResults: StepResult[] = [];
     let success = true;
 
     for (const step of sortedSteps) {
-      const result = await stepExecutor.execute(step, context);
+      const result = await stepExecutor.execute(step, context, onProgress);
       stepResults.push(result);
 
       if (result.status === 'failed' && step.onError !== 'continue') {
@@ -83,6 +107,18 @@ export class SkillExecutor {
     }
 
     const output = this.extractOutput(definition, context);
+
+    this.emitProgress(onProgress, {
+      type: 'skill_complete',
+      timestamp: Date.now(),
+      data: {
+        skillId,
+        skillName: definition.name,
+        status: success ? 'completed' : 'failed',
+        duration: Date.now() - startTime,
+        output,
+      },
+    });
 
     await this.recordExecution({
       skillId,
@@ -104,6 +140,19 @@ export class SkillExecutor {
   }
 
   /**
+   * 发送进度事件
+   */
+  private emitProgress(onProgress: ProgressCallback | undefined, event: ExecutionEvent): void {
+    if (onProgress) {
+      try {
+        onProgress(event);
+      } catch (error) {
+        console.error('[SkillExecutor] Progress callback error:', error);
+      }
+    }
+  }
+
+  /**
    * 提取输出
    */
   private extractOutput(definition: SkillDefinition, context: ExecutionContext): Record<string, unknown> {
@@ -112,13 +161,30 @@ export class SkillExecutor {
 
     if (outputSchema.properties) {
       for (const key of Object.keys(outputSchema.properties)) {
-        if (context.variables[key] !== undefined) {
+        if (context.outputFields[key] !== undefined) {
+          output[key] = context.outputFields[key];
+        } else if (context.variables[key] !== undefined) {
           output[key] = context.variables[key];
         }
       }
     }
 
-    return output;
+    const cleanedOutput: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(output)) {
+      if (typeof value === 'string') {
+        cleanedOutput[key] = value;
+      } else if (typeof value === 'object' && value !== null) {
+        if ('content' in value && typeof (value as any).content === 'string') {
+          cleanedOutput[key] = (value as any).content;
+        } else {
+          cleanedOutput[key] = value;
+        }
+      } else {
+        cleanedOutput[key] = value;
+      }
+    }
+
+    return cleanedOutput;
   }
 
   /**

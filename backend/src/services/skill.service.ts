@@ -28,6 +28,7 @@ export class SkillService {
           defaultWorkflowId: data.defaultWorkflowId,
           requiredTools: data.requiredTools || [],
           requiredSkills: data.requiredSkills || [],
+          returnDirect: data.returnDirect || false,
         } as any,
         status: 'active',
       },
@@ -85,13 +86,22 @@ export class SkillService {
     if (data.status !== undefined) updateData.status = data.status;
 
     const configUpdates: any = {};
+    
     if (data.tags !== undefined) configUpdates.tags = data.tags;
     if (data.inputSchema !== undefined) configUpdates.inputSchema = data.inputSchema;
     if (data.outputSchema !== undefined) configUpdates.outputSchema = data.outputSchema;
     if (data.workflows !== undefined) configUpdates.workflows = data.workflows;
     if (data.defaultWorkflowId !== undefined) configUpdates.defaultWorkflowId = data.defaultWorkflowId;
-    if (data.requiredTools !== undefined) configUpdates.requiredTools = data.requiredTools;
-    if (data.requiredSkills !== undefined) configUpdates.requiredSkills = data.requiredSkills;
+    
+    if (data.requiredTools !== undefined) {
+      configUpdates.requiredTools = data.requiredTools;
+    }
+    if (data.requiredSkills !== undefined) {
+      configUpdates.requiredSkills = data.requiredSkills;
+    }
+    if (data.returnDirect !== undefined) {
+      configUpdates.returnDirect = data.returnDirect;
+    }
 
     if (Object.keys(configUpdates).length > 0) {
       updateData.config = { ...existingConfig, ...configUpdates };
@@ -152,6 +162,7 @@ export class SkillService {
       defaultWorkflowId: config.defaultWorkflowId,
       requiredTools: config.requiredTools,
       requiredSkills: config.requiredSkills,
+      returnDirect: config.returnDirect || false,
     };
   }
 

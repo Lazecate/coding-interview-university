@@ -50,7 +50,6 @@ export interface AgentMemoryConfig {
 export interface AgentUIConfig {
   adapter: string;
   theme?: string;
-  showTitle?: boolean;
   showStatus?: boolean;
   allowRetry?: boolean;
   allowRegenerate?: boolean;

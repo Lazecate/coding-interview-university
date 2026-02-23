@@ -58,6 +58,30 @@ export class MessageService {
   }
 
   /**
+   * 获取对话最近的消息（跨 Session，用于上下文）
+   */
+  async getRecentMessagesByConversation(conversationId: string, limit: number = 20) {
+    const sessions = await prisma.session.findMany({
+      where: { conversationId },
+      select: { id: true },
+    });
+    
+    const sessionIds = sessions.map(s => s.id);
+    
+    if (sessionIds.length === 0) {
+      return [];
+    }
+    
+    return prisma.message.findMany({
+      where: {
+        sessionId: { in: sessionIds },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    }).then(messages => messages.reverse());
+  }
+
+  /**
    * 批量创建消息
    */
   async createMany(messages: CreateMessageRequest[]) {

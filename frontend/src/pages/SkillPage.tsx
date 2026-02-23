@@ -17,6 +17,7 @@ import {
   message,
   Tabs,
   Typography,
+  Switch,
 } from 'antd';
 import {
   PlusOutlined,
@@ -144,6 +145,7 @@ const SkillPage: React.FC = () => {
       outputSchema: defaultOutputSchema,
       requiredTools: [],
       requiredSkills: [],
+      returnDirect: false,
     });
     setWorkflows([defaultWorkflow]);
     setDefaultWorkflowId('main');
@@ -162,6 +164,7 @@ const SkillPage: React.FC = () => {
       outputSchema: skill.config?.outputSchema || defaultOutputSchema,
       requiredTools: skill.config?.requiredTools || [],
       requiredSkills: skill.config?.requiredSkills || [],
+      returnDirect: skill.config?.returnDirect || false,
     });
     setWorkflows(skill.config?.workflows || [defaultWorkflow]);
     setDefaultWorkflowId(skill.config?.defaultWorkflowId || 'main');
@@ -171,6 +174,7 @@ const SkillPage: React.FC = () => {
 
   const handleSubmit = async () => {
     const values = await form.validateFields();
+    
     const input: CreateSkillInput = {
       name: values.name,
       version: values.version || '1.0.0',
@@ -180,9 +184,15 @@ const SkillPage: React.FC = () => {
       outputSchema: values.outputSchema || defaultOutputSchema,
       workflows: workflows,
       defaultWorkflowId: defaultWorkflowId,
-      requiredTools: values.requiredTools,
-      requiredSkills: values.requiredSkills,
+      returnDirect: values.returnDirect || false,
     };
+
+    if (values.requiredTools && values.requiredTools.length > 0) {
+      input.requiredTools = values.requiredTools;
+    }
+    if (values.requiredSkills && values.requiredSkills.length > 0) {
+      input.requiredSkills = values.requiredSkills;
+    }
 
     if (editingSkill) {
       updateMutation.mutate({ id: editingSkill.id, input });
@@ -342,6 +352,14 @@ const SkillPage: React.FC = () => {
                 .map((s: Skill) => ({ label: s.name, value: s.id }))}
             />
           </Form.Item>
+          <Form.Item
+            name="returnDirect"
+            label="直接返回结果"
+            valuePropName="checked"
+            tooltip="开启后，Skill 执行结果将直接返回给用户，不再经过 LLM 后处理。适用于输出结果已完整的 Skill。"
+          >
+            <Switch checkedChildren="是" unCheckedChildren="否" />
+          </Form.Item>
         </Space>
       ),
     },
@@ -354,6 +372,8 @@ const SkillPage: React.FC = () => {
           onChange={setWorkflows}
           defaultWorkflowId={defaultWorkflowId}
           onDefaultChange={setDefaultWorkflowId}
+          inputSchema={form.getFieldValue('inputSchema')}
+          outputSchema={form.getFieldValue('outputSchema')}
         />
       ),
     },

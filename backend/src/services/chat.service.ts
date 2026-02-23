@@ -5,8 +5,11 @@ import { messageService } from './message.service.js';
 import { conversationService } from './conversation.service.js';
 import { toolExecutor } from '../executors/tool.executor.js';
 import { toolService } from './tool.service.js';
+import { skillService } from './skill.service.js';
+import { skillExecutor } from '../executors/skill/skill.executor.js';
 import type { ChatRequest, ChatResponse, AgentConfig } from '../models/agent.types.js';
 import type { ToolDefinition, ToolCall } from '../llm/types.js';
+import type { ExecutionEvent } from '../models/skill.types.js';
 import { writeFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
@@ -96,9 +99,10 @@ export class ChatService {
       role: 'user',
       content: request.message,
     });
+    console.log('[ChatService] User message saved to session:', session.id);
 
-    const messages = await this.buildMessages(session.id, config, request.message, request.files);
-    console.log('[ChatService] Built messages:', messages.length, 'messages');
+    const messages = await this.buildMessages(session.id, session.conversationId, config, request.message, request.files);
+    console.log('[ChatService] Built messages:', messages.length);
 
     console.log('[ChatService] Calling LLM provider:', config.model.provider, 'model:', config.model.modelId);
     
@@ -141,6 +145,7 @@ export class ChatService {
     reasoningDelta?: string;
     isFinal: boolean;
     messageId?: string;
+    progressEvent?: ExecutionEvent;
   }> {
     console.log('[ChatService] chatStream called:', { agentId, request });
     
@@ -154,6 +159,8 @@ export class ChatService {
     }
 
     const config = agent.config as unknown as AgentConfig;
+    console.log('[ChatService] Agent config:', JSON.stringify(config, null, 2));
+    console.log('[ChatService] Memory config:', JSON.stringify(config.memory, null, 2));
 
     let session;
     if (request.sessionId) {
@@ -171,7 +178,7 @@ export class ChatService {
       content: request.message,
     });
 
-    const messages = await this.buildMessages(session.id, config, request.message, request.files);
+    const messages = await this.buildMessages(session.id, session.conversationId, config, request.message, request.files);
 
     let fullContent = '';
     let fullReasoning = '';
@@ -219,7 +226,58 @@ export class ChatService {
             if (toolCalls && toolCalls.length > 0) {
               console.log(`[ChatService] Round ${toolRound}: Tool calls detected:`, toolCalls.length);
 
-              const toolResults = await this.executeToolCalls(toolCalls, agentId, session.id);
+              const progressQueue: ExecutionEvent[] = [];
+              let executionDone = false;
+              
+              const onProgress = (event: ExecutionEvent) => {
+                progressQueue.push(event);
+              };
+
+              const toolResultsPromise = this.executeToolCalls(toolCalls, agentId, session.id, onProgress)
+                .then(results => {
+                  executionDone = true;
+                  return results;
+                });
+
+              while (!executionDone || progressQueue.length > 0) {
+                if (progressQueue.length > 0) {
+                  const event = progressQueue.shift()!;
+                  yield {
+                    sessionId: session.id,
+                    delta: '',
+                    isFinal: false,
+                    progressEvent: event,
+                  };
+                } else {
+                  await new Promise(resolve => setTimeout(resolve, 50));
+                }
+              }
+              
+              const toolResults = await Promise.resolve(toolResultsPromise);
+
+              const directResult = toolResults.find(r => r.returnDirect);
+              if (directResult) {
+                console.log(`[ChatService] Round ${toolRound}: Found returnDirect result, returning directly`);
+                
+                const directContent = directResult.result;
+                
+                const agentMessage = await messageService.create({
+                  sessionId: session.id,
+                  role: 'agent',
+                  content: directContent,
+                  metadata: {
+                    returnDirect: true,
+                  },
+                });
+
+                yield {
+                  sessionId: session.id,
+                  delta: directContent,
+                  isFinal: true,
+                  messageId: agentMessage.id,
+                };
+                return;
+              }
 
               for (const toolResult of toolResults) {
                 messages.push({
@@ -302,11 +360,24 @@ export class ChatService {
 
   private async buildMessages(
     sessionId: string,
+    conversationId: string | null,
     config: AgentConfig,
     currentMessage: string,
     files?: Array<{ name: string; path: string }>
   ): Promise<{ role: 'system' | 'user' | 'assistant'; content: string; toolCalls?: ToolCall[]; toolCallId?: string }[]> {
     const messages: { role: 'system' | 'user' | 'assistant'; content: string; toolCalls?: ToolCall[]; toolCallId?: string }[] = [];
+
+    // 添加文件上下文日志
+    if (files && files.length > 0) {
+      console.log('[ChatService] Building messages with files:', files.map(f => ({ name: f.name, path: f.path })));
+      
+      // 验证文件路径是否有效
+      for (const file of files) {
+        if (!file.path) {
+          console.error('[ChatService] Invalid file path for:', file.name);
+        }
+      }
+    }
 
     if (config.systemPrompt) {
       messages.push({
@@ -317,10 +388,15 @@ export class ChatService {
 
     // 添加文件上下文信息
     if (files && files.length > 0) {
-      const fileInfo = files.map(f => `- 文件名: ${f.name}, 路径: ${f.path}`).join('\n');
-      messages.push({
-        role: 'system',
-        content: `用户已上传以下文件，你可以通过文件路径访问这些文件：
+      const validFiles = files.filter(f => f.path);
+      
+      if (validFiles.length === 0) {
+        console.error('[ChatService] No valid files with paths found');
+      } else {
+        const fileInfo = validFiles.map(f => `- 文件名: ${f.name}, 路径: ${f.path}`).join('\n');
+        messages.push({
+          role: 'system',
+          content: `用户已上传以下文件，你可以通过文件路径访问这些文件：
 ${fileInfo}
 
 当需要处理文件时，请使用以下工具：
@@ -333,15 +409,23 @@ ${fileInfo}
   "name": "document_parser",
   "arguments": { "filePath": "文件路径", "parseContent": true }
 }`,
-      });
+        });
+        console.log('[ChatService] Added file context for', validFiles.length, 'files');
+      }
     }
 
-    if (config.memory.type !== 'none' && config.memory.maxHistory) {
+    if (config.memory?.type && config.memory.type !== 'none' && config.memory.maxHistory) {
       const historyLimit = Math.floor(config.memory.maxHistory / 2);
       console.log(`[ChatService] Memory config: type=${config.memory.type}, maxHistory=${config.memory.maxHistory}, historyLimit=${historyLimit}`);
       
-      const history = await messageService.getRecentMessages(sessionId, historyLimit * 2);
-      console.log(`[ChatService] Retrieved ${history.length} history messages`);
+      let history;
+      if (conversationId) {
+        history = await messageService.getRecentMessagesByConversation(conversationId, historyLimit * 2);
+        console.log(`[ChatService] Retrieved ${history.length} history messages from conversation ${conversationId}`);
+      } else {
+        history = await messageService.getRecentMessages(sessionId, historyLimit * 2);
+        console.log(`[ChatService] Retrieved ${history.length} history messages from session ${sessionId}`);
+      }
 
       for (const msg of history) {
         if (msg.role === 'user' || msg.role === 'agent') {
@@ -352,7 +436,7 @@ ${fileInfo}
         }
       }
     } else {
-      console.log(`[ChatService] Memory disabled or no maxHistory: type=${config.memory.type}, maxHistory=${config.memory.maxHistory}`);
+      console.log(`[ChatService] Memory disabled or no maxHistory: type=${config.memory?.type}, maxHistory=${config.memory?.maxHistory}`);
     }
 
     messages.push({
@@ -364,7 +448,7 @@ ${fileInfo}
   }
 
   /**
-   * 获取 Agent 可用的 Tool 定义
+   * 获取 Agent 可用的 Tool 定义（包括 Tools 和 Skills）
    */
   private async getToolDefinitions(agentId: string): Promise<ToolDefinition[]> {
     const agent = await agentService.getById(agentId);
@@ -374,58 +458,96 @@ ${fileInfo}
     }
 
     const config = agent.config as unknown as AgentConfig;
-    if (!config.capabilities?.allowedTools) {
-      console.log('[ChatService] getToolDefinitions: No allowedTools in capabilities');
-      return [];
-    }
-
-    console.log('[ChatService] getToolDefinitions: allowedTools =', config.capabilities.allowedTools);
-
     const toolDefinitions: ToolDefinition[] = [];
-    
-    for (const toolId of config.capabilities.allowedTools) {
-      const tool = await toolService.getById(toolId);
-      if (!tool) {
-        console.log(`[ChatService] getToolDefinitions: Tool ${toolId} not found`);
-        continue;
-      }
 
-      const toolConfig = tool.config as any;
-      console.log(`[ChatService] getToolDefinitions: Adding tool ${toolId}`, {
-        name: tool.name,
-        inputSchema: toolConfig.inputSchema,
-      });
+    // 添加 Tools
+    if (config.capabilities?.allowedTools) {
+      console.log('[ChatService] getToolDefinitions: allowedTools =', config.capabilities.allowedTools);
       
-      toolDefinitions.push({
-        type: 'function',
-        function: {
-          name: toolId,
-          description: tool.description || '',
-          parameters: toolConfig.inputSchema || {
-            type: 'object',
-            properties: {},
-            required: [],
+      for (const toolId of config.capabilities.allowedTools) {
+        const tool = await toolService.getById(toolId);
+        if (!tool) {
+          console.log(`[ChatService] getToolDefinitions: Tool ${toolId} not found`);
+          continue;
+        }
+
+        const toolConfig = tool.config as any;
+        console.log(`[ChatService] getToolDefinitions: Adding tool ${toolId}`, {
+          name: tool.name,
+          inputSchema: toolConfig.inputSchema,
+        });
+        
+        toolDefinitions.push({
+          type: 'function',
+          function: {
+            name: toolId,
+            description: tool.description || '',
+            parameters: toolConfig.inputSchema || {
+              type: 'object',
+              properties: {},
+              required: [],
+            },
           },
-        },
-      });
+        });
+      }
     }
 
-    console.log('[ChatService] getToolDefinitions: Returning', toolDefinitions.length, 'tools');
+    // 添加 Skills 作为工具
+    if (config.capabilities?.allowedSkills) {
+      console.log('[ChatService] getToolDefinitions: allowedSkills =', config.capabilities.allowedSkills);
+      
+      for (const skillId of config.capabilities.allowedSkills) {
+        const skill = await skillService.getById(skillId);
+        if (!skill) {
+          console.log(`[ChatService] getToolDefinitions: Skill ${skillId} not found`);
+          continue;
+        }
+
+        const skillConfig = skill.config as any;
+        console.log(`[ChatService] getToolDefinitions: Adding skill ${skillId}`, {
+          name: skill.name,
+          inputSchema: skillConfig?.inputSchema,
+        });
+
+        toolDefinitions.push({
+          type: 'function',
+          function: {
+            name: skillId,
+            description: skill.description || `执行技能: ${skill.name}`,
+            parameters: skillConfig?.inputSchema || {
+              type: 'object',
+              properties: {},
+              required: [],
+            },
+          },
+        });
+      }
+    }
+
+    console.log('[ChatService] getToolDefinitions: Returning', toolDefinitions.length, 'tools/skills');
     return toolDefinitions;
   }
 
   /**
-   * 执行 Tool 调用
+   * 执行 Tool/Skill 调用
    */
   private async executeToolCalls(
     toolCalls: ToolCall[],
     agentId: string,
-    sessionId: string
-  ): Promise<Array<{ toolCallId: string; result: string }>> {
-    const results: Array<{ toolCallId: string; result: string }> = [];
+    sessionId: string,
+    onProgress?: (event: ExecutionEvent) => void
+  ): Promise<Array<{ toolCallId: string; result: string; returnDirect?: boolean }>> {
+    const results: Array<{ toolCallId: string; result: string; returnDirect?: boolean }> = [];
+
+    const availableSkills = await this.getAvailableSkills(agentId);
+    const skillIdMap = new Map<string, string>();
+    availableSkills.forEach(s => {
+      skillIdMap.set(s.id, s.id);
+      skillIdMap.set(s.name, s.id);
+    });
 
     for (const toolCall of toolCalls) {
-      console.log('[ChatService] Executing tool call:', {
+      console.log('[ChatService] Executing tool/skill call:', {
         id: toolCall.id,
         name: toolCall.function.name,
         arguments: toolCall.function.arguments,
@@ -434,89 +556,146 @@ ${fileInfo}
       try {
         const input = JSON.parse(toolCall.function.arguments);
         console.log('[ChatService] Parsed input:', input);
-        
-        const result = await toolExecutor.execute({
-          toolId: toolCall.function.name,
-          input,
-          agentId,
-          sessionId,
-        });
 
-        console.log('[ChatService] Tool execution result:', {
-          toolId: toolCall.function.name,
-          success: result.success,
-          output: result.output,
-          error: result.error,
-        });
-
+        const toolName = toolCall.function.name;
         let resultContent: string;
-        if (result.success && result.output) {
-          const output = result.output as any;
-          
-          // 优先处理 chartData（前端渲染方案）
-          if (output.chartData) {
-            resultContent = JSON.stringify({
-              success: true,
-              message: output.message || '图表数据已生成',
-              chartData: output.chartData,
-              hint: '请使用前端图表库渲染 chartData',
-            });
-            console.log(`[ChatService] Tool returned chartData for frontend rendering`);
+        let returnDirect = false;
+
+        const skillId = skillIdMap.get(toolName);
+        if (skillId) {
+          const skillConfig = await skillService.getById(skillId);
+          if (skillConfig?.config) {
+            const config = skillConfig.config as any;
+            returnDirect = config.returnDirect === true;
+            console.log(`[ChatService] Skill ${toolName} returnDirect: ${returnDirect}`);
           }
-          // 处理图片数据（如果有有效的图片）
-          else if (output.chartImage || output.image) {
-            const imageData = output.chartImage || output.image;
-            try {
-              const savedImage = await saveBase64Image(imageData);
+          
+          console.log(`[ChatService] Executing Skill: ${toolName} (resolved to ${skillId})`);
+          const skillResult = await skillExecutor.execute({
+            skillId: skillId,
+            input,
+            agentId,
+            sessionId,
+          }, onProgress);
+
+          console.log('[ChatService] Skill execution result:', {
+            skillId: skillId,
+            success: skillResult.success,
+            output: skillResult.output,
+            error: skillResult.error,
+          });
+
+          if (skillResult.success && skillResult.output) {
+            resultContent = JSON.stringify(skillResult.output);
+          } else {
+            resultContent = JSON.stringify({ error: skillResult.error });
+          }
+          console.log(`[ChatService] Skill ${toolName} executed: ${skillResult.success}`);
+        } else {
+          // 执行 Tool
+          const result = await toolExecutor.execute({
+            toolId: toolName,
+            input,
+            agentId,
+            sessionId,
+          });
+
+          console.log('[ChatService] Tool execution result:', {
+            toolId: toolName,
+            success: result.success,
+            output: result.output,
+            error: result.error,
+          });
+
+          if (result.success && result.output) {
+            const output = result.output as any;
+            
+            // 优先处理 chartData（前端渲染方案）
+            if (output.chartData) {
               resultContent = JSON.stringify({
                 success: true,
-                message: '图表已生成成功！',
-                imageUrl: savedImage.url,
-                markdown: `![生成的图表](${savedImage.url})`,
-                hint: '请在回复中使用 Markdown 语法展示图片：![图表描述](图片URL)',
+                message: output.message || '图表数据已生成',
+                chartData: output.chartData,
+                hint: '请使用前端图表库渲染 chartData',
               });
-              console.log(`[ChatService] Saved chart image: ${savedImage.url}`);
-            } catch (saveError) {
-              console.error('[ChatService] Failed to save image:', saveError);
-              // 如果图片保存失败，检查是否有 chartData 作为备选
-              if (output.chartData) {
+              console.log(`[ChatService] Tool returned chartData for frontend rendering`);
+            }
+            // 处理图片数据（如果有有效的图片）
+            else if (output.chartImage || output.image) {
+              const imageData = output.chartImage || output.image;
+              try {
+                const savedImage = await saveBase64Image(imageData);
                 resultContent = JSON.stringify({
                   success: true,
-                  message: '图表数据已生成（图片生成失败，使用前端渲染）',
-                  chartData: output.chartData,
-                  imageError: String(saveError),
+                  message: '图表已生成成功！',
+                  imageUrl: savedImage.url,
+                  markdown: `![生成的图表](${savedImage.url})`,
+                  hint: '请在回复中使用 Markdown 语法展示图片：![图表描述](图片URL)',
                 });
-              } else {
-                resultContent = JSON.stringify({
-                  success: true,
-                  message: '图表已生成，但保存失败',
-                  error: String(saveError),
-                });
+                console.log(`[ChatService] Saved chart image: ${savedImage.url}`);
+              } catch (saveError) {
+                console.error('[ChatService] Failed to save image:', saveError);
+                // 如果图片保存失败，检查是否有 chartData 作为备选
+                if (output.chartData) {
+                  resultContent = JSON.stringify({
+                    success: true,
+                    message: '图表数据已生成（图片生成失败，使用前端渲染）',
+                    chartData: output.chartData,
+                    imageError: String(saveError),
+                  });
+                } else {
+                  resultContent = JSON.stringify({
+                    success: true,
+                    message: '图表已生成，但保存失败',
+                    error: String(saveError),
+                  });
+                }
               }
+            } else {
+              resultContent = JSON.stringify(result.output);
             }
           } else {
-            resultContent = JSON.stringify(result.output);
+            resultContent = JSON.stringify({ error: result.error });
           }
-        } else {
-          resultContent = JSON.stringify({ error: result.error });
+          console.log(`[ChatService] Tool ${toolName} executed: ${result.success}`);
         }
 
         results.push({
           toolCallId: toolCall.id,
           result: resultContent,
+          returnDirect,
         });
-
-        console.log(`[ChatService] Tool ${toolCall.function.name} executed:`, result.success);
       } catch (error) {
-        console.error(`[ChatService] Tool ${toolCall.function.name} failed:`, error);
+        console.error(`[ChatService] Tool/Skill ${toolCall.function.name} failed:`, error);
         results.push({
           toolCallId: toolCall.id,
           result: JSON.stringify({ error: String(error) }),
+          returnDirect: false,
         });
       }
     }
 
     return results;
+  }
+
+  /**
+   * 获取 Agent 可用的 Skills（包含 ID 和名称）
+   */
+  private async getAvailableSkills(agentId: string): Promise<Array<{ id: string; name: string }>> {
+    const agent = await agentService.getById(agentId);
+    if (!agent || !agent.config) return [];
+    
+    const config = agent.config as unknown as AgentConfig;
+    const skillIds = config.capabilities?.allowedSkills || [];
+    
+    const skills: Array<{ id: string; name: string }> = [];
+    for (const skillId of skillIds) {
+      const skill = await skillService.getById(skillId);
+      if (skill) {
+        skills.push({ id: skill.id, name: skill.name });
+      }
+    }
+    return skills;
   }
 }
 

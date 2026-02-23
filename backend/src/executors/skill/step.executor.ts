@@ -1,4 +1,4 @@
-import type { Step, StepResult, ExecutionContext } from '../../models/skill.types.js';
+import type { Step, StepResult, ExecutionContext, Branch, BranchCondition, ProgressCallback, ExecutionEvent } from '../../models/skill.types.js';
 import { toolExecutor } from '../tool.executor.js';
 import { llmService } from '../../llm/index.js';
 
@@ -6,15 +6,32 @@ import { llmService } from '../../llm/index.js';
  * Step 执行器
  */
 export class StepExecutor {
+  private stepResults: StepResult[] = [];
+  private onProgress?: ProgressCallback;
+
   /**
    * 执行 Step
    */
-  async execute(step: Step, context: ExecutionContext): Promise<StepResult> {
+  async execute(step: Step, context: ExecutionContext, onProgress?: ProgressCallback): Promise<StepResult> {
     const startTime = Date.now();
+    this.onProgress = onProgress;
+    
+    console.log(`[StepExecutor] Executing step: ${step.name} (${step.type})`);
+
+    this.emitProgress({
+      type: 'step_start',
+      timestamp: Date.now(),
+      data: {
+        stepId: step.id,
+        stepName: step.name,
+        stepType: step.type,
+        status: 'running',
+      },
+    });
+
+    let output: Record<string, unknown> | string = {};
 
     try {
-      let output: Record<string, unknown>;
-
       switch (step.type) {
         case 'tool_call':
           output = await this.executeToolCall(step, context);
@@ -25,13 +42,36 @@ export class StepExecutor {
         case 'transform':
           output = await this.executeTransform(step, context);
           break;
+        case 'condition':
+          output = await this.executeCondition(step, context);
+          break;
         default:
           throw new Error(`Unknown step type: ${step.type}`);
       }
 
       if (step.outputVariable) {
         context.variables[step.outputVariable] = output;
+        const outputStr = typeof output === 'string' ? output : JSON.stringify(output);
+        console.log(`[StepExecutor] Set variable ${step.outputVariable} =`, outputStr.substring(0, 100));
       }
+
+      if (step.outputField) {
+        context.outputFields[step.outputField] = output;
+        console.log(`[StepExecutor] Set output field ${step.outputField} =`, typeof output === 'string' ? output.substring(0, 100) : JSON.stringify(output).substring(0, 100));
+      }
+
+      this.emitProgress({
+        type: 'step_complete',
+        timestamp: Date.now(),
+        data: {
+          stepId: step.id,
+          stepName: step.name,
+          stepType: step.type,
+          status: 'completed',
+          duration: Date.now() - startTime,
+          output,
+        },
+      });
 
       return {
         stepId: step.id,
@@ -42,6 +82,20 @@ export class StepExecutor {
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      console.error(`[StepExecutor] Step ${step.name} failed:`, message);
+
+      this.emitProgress({
+        type: 'step_complete',
+        timestamp: Date.now(),
+        data: {
+          stepId: step.id,
+          stepName: step.name,
+          stepType: step.type,
+          status: 'failed',
+          duration: Date.now() - startTime,
+          error: message,
+        },
+      });
 
       if (step.onError === 'continue') {
         return {
@@ -60,6 +114,86 @@ export class StepExecutor {
         error: message,
         duration: Date.now() - startTime,
       };
+    }
+  }
+
+  /**
+   * 发送进度事件
+   */
+  private emitProgress(event: ExecutionEvent): void {
+    if (this.onProgress) {
+      try {
+        this.onProgress(event);
+      } catch (error) {
+        console.error('[StepExecutor] Progress callback error:', error);
+      }
+    }
+  }
+
+  /**
+   * 执行步骤列表
+   */
+  async executeSteps(steps: Step[], context: ExecutionContext): Promise<StepResult[]> {
+    const results: StepResult[] = [];
+    for (const step of steps) {
+      const result = await this.execute(step, context, this.onProgress);
+      results.push(result);
+      if (result.status === 'failed' && step.onError !== 'continue') {
+        break;
+      }
+    }
+    return results;
+  }
+
+  /**
+   * 评估分支条件
+   */
+  private evaluateCondition(condition: BranchCondition, context: ExecutionContext): boolean {
+    const variableValue = this.resolveVariables(`\${variables.${condition.variable}}`, context);
+    
+    let actualValue: string;
+    if (typeof variableValue === 'string') {
+      actualValue = variableValue;
+    } else if (typeof variableValue === 'object' && variableValue !== null) {
+      if ('content' in variableValue && typeof (variableValue as any).content === 'string') {
+        actualValue = (variableValue as any).content;
+      } else {
+        actualValue = JSON.stringify(variableValue);
+      }
+    } else {
+      actualValue = String(variableValue);
+    }
+    
+    const compareValue = Array.isArray(condition.value) ? condition.value : [condition.value];
+
+    console.log(`[StepExecutor] Evaluating condition: ${condition.variable} (${actualValue}) ${condition.operator} ${compareValue}`);
+
+    switch (condition.operator) {
+      case 'eq':
+        return actualValue === compareValue[0];
+      case 'ne':
+        return actualValue !== compareValue[0];
+      case 'gt':
+        return parseFloat(actualValue) > parseFloat(compareValue[0]);
+      case 'lt':
+        return parseFloat(actualValue) < parseFloat(compareValue[0]);
+      case 'gte':
+        return parseFloat(actualValue) >= parseFloat(compareValue[0]);
+      case 'lte':
+        return parseFloat(actualValue) <= parseFloat(compareValue[0]);
+      case 'contains':
+        return actualValue.includes(compareValue[0]);
+      case 'matches':
+        try {
+          const regex = new RegExp(compareValue[0]);
+          return regex.test(actualValue);
+        } catch {
+          return false;
+        }
+      case 'in':
+        return compareValue.includes(actualValue);
+      default:
+        return false;
     }
   }
 
@@ -90,12 +224,13 @@ export class StepExecutor {
   /**
    * 执行 llm_call
    */
-  private async executeLlmCall(step: Step, context: ExecutionContext): Promise<Record<string, unknown>> {
+  private async executeLlmCall(step: Step, context: ExecutionContext): Promise<Record<string, unknown> | string> {
     if (!step.prompt) {
       throw new Error('prompt is required for llm_call');
     }
 
     const resolvedPrompt = this.resolveVariables(step.prompt, context) as string;
+    console.log(`[StepExecutor] LLM call prompt:`, resolvedPrompt.substring(0, 200));
 
     const agentId = context.agentId;
     if (!agentId) {
@@ -116,18 +251,166 @@ export class StepExecutor {
       throw new Error('Agent model configuration is missing');
     }
 
+    // 构建完整的 prompt，包含上下文变量
+    let fullPrompt = resolvedPrompt;
+    
+    // 如果有 article 输入，添加到 prompt
+    if (context.input.article) {
+      fullPrompt = `文章内容：\n${context.input.article}\n\n任务：\n${resolvedPrompt}`;
+    }
+
     const response = await llmService.chat(provider, {
       model: modelId,
-      messages: [{ role: 'user', content: resolvedPrompt }],
+      messages: [{ role: 'user', content: fullPrompt }],
       temperature: step.modelConfig?.temperature ?? config?.model?.temperature,
       maxTokens: step.modelConfig?.maxTokens ?? config?.model?.maxTokens,
     });
 
-    return {
-      content: response.content,
-      reasoningContent: response.reasoningContent,
-      usage: response.usage,
-    };
+    console.log(`[StepExecutor] LLM response:`, response.content?.substring(0, 100));
+
+    return response.content || '';
+  }
+
+  /**
+   * 执行 condition（支持分支结构，向后兼容旧格式）
+   */
+  private async executeCondition(step: Step, context: ExecutionContext): Promise<Record<string, unknown>> {
+    if (step.branches && step.branches.length > 0) {
+      return this.executeConditionNew(step, context);
+    }
+    
+    if (step.condition) {
+      return this.executeConditionLegacy(step, context);
+    }
+    
+    throw new Error('condition step requires either "branches" or "condition" field');
+  }
+
+  /**
+   * 执行新格式 condition（分支结构）
+   */
+  private async executeConditionNew(step: Step, context: ExecutionContext): Promise<Record<string, unknown>> {
+    console.log(`[StepExecutor] Evaluating ${step.branches!.length} branches`);
+
+    let matchedBranch: Branch | null = null;
+
+    for (const branch of step.branches!) {
+      const conditionMet = this.evaluateCondition(branch.condition, context);
+      console.log(`[StepExecutor] Branch "${branch.name}": ${conditionMet}`);
+      
+      if (conditionMet) {
+        matchedBranch = branch;
+        break;
+      }
+    }
+
+    const result: Record<string, unknown> = {};
+
+    if (matchedBranch) {
+      this.emitProgress({
+        type: 'branch_selected',
+        timestamp: Date.now(),
+        data: {
+          stepId: step.id,
+          stepName: step.name,
+          branchId: matchedBranch.id,
+          branchName: matchedBranch.name,
+        },
+      });
+
+      if (matchedBranch.steps.length > 0) {
+        console.log(`[StepExecutor] Executing branch "${matchedBranch.name}" with ${matchedBranch.steps.length} steps`);
+        const branchResults = await this.executeSteps(matchedBranch.steps, context);
+        this.stepResults.push(...branchResults);
+        
+        const lastStep = branchResults[branchResults.length - 1];
+        if (lastStep && lastStep.output) {
+          if (typeof lastStep.output === 'string') {
+            result.content = lastStep.output;
+          } else if (typeof lastStep.output === 'object' && 'content' in lastStep.output) {
+            result.content = lastStep.output.content;
+          } else {
+            Object.assign(result, lastStep.output);
+          }
+        }
+      }
+      
+      result.matchedBranch = matchedBranch.name;
+    } else if (step.defaultSteps && step.defaultSteps.length > 0) {
+      this.emitProgress({
+        type: 'branch_selected',
+        timestamp: Date.now(),
+        data: {
+          stepId: step.id,
+          stepName: step.name,
+          branchName: '默认分支',
+        },
+      });
+
+      console.log(`[StepExecutor] Executing default steps with ${step.defaultSteps.length} steps`);
+      const defaultResults = await this.executeSteps(step.defaultSteps, context);
+      this.stepResults.push(...defaultResults);
+      
+      const lastStep = defaultResults[defaultResults.length - 1];
+      if (lastStep && lastStep.output) {
+        if (typeof lastStep.output === 'string') {
+          result.content = lastStep.output;
+        } else if (typeof lastStep.output === 'object' && 'content' in lastStep.output) {
+          result.content = lastStep.output.content;
+        } else {
+          Object.assign(result, lastStep.output);
+        }
+      }
+      
+      result.matchedBranch = 'default';
+    } else {
+      console.log(`[StepExecutor] No matching branch and no default steps`);
+      result.matchedBranch = null;
+    }
+
+    return result;
+  }
+
+  /**
+   * 执行旧格式 condition（字符串表达式，向后兼容）
+   */
+  private async executeConditionLegacy(step: Step, context: ExecutionContext): Promise<Record<string, unknown>> {
+    const resolvedCondition = this.resolveVariables(step.condition!, context) as string;
+    console.log(`[StepExecutor] Evaluating legacy condition: ${resolvedCondition}`);
+
+    const result: Record<string, unknown> = {};
+    
+    const ifMatch = resolvedCondition.match(/if\s+(.+?)\s+(need_translate\s*===\s*\w+)/);
+    const elseMatch = resolvedCondition.match(/else\s+(need_translate\s*===\s*\w+)/);
+    
+    if (ifMatch) {
+      const conditionExpr = ifMatch[1];
+      const trueAction = ifMatch[2];
+      
+      let conditionMet = false;
+      
+      const langMatch = conditionExpr.match(/lang\s*!==\s*["'](.+?)["']/);
+      if (langMatch) {
+        const langValue = context.variables.language as string;
+        conditionMet = langValue !== langMatch[1];
+        console.log(`[StepExecutor] Legacy condition: language="${langValue}" !== "${langMatch[1]}" = ${conditionMet}`);
+      }
+
+      if (conditionMet && trueAction) {
+        const valueMatch = trueAction.match(/need_translate\s*===\s*(\w+)/);
+        if (valueMatch) {
+          result.need_translate = valueMatch[1] === 'True';
+        }
+      } else if (!conditionMet && elseMatch) {
+        const valueMatch = elseMatch[1].match(/need_translate\s*===\s*(\w+)/);
+        if (valueMatch) {
+          result.need_translate = valueMatch[1] === 'True';
+        }
+      }
+    }
+
+    console.log(`[StepExecutor] Legacy condition result:`, result);
+    return result;
   }
 
   /**
@@ -156,7 +439,12 @@ export class StepExecutor {
     if (typeof value === 'string') {
       return value.replace(/\$\{variables\.(\w+)\}/g, (_, key) => {
         const v = context.variables[key];
-        return v !== undefined ? String(v) : '';
+        if (v === undefined) return '';
+        if (typeof v === 'string') return v;
+        if (typeof v === 'object' && v !== null && 'content' in v && typeof (v as any).content === 'string') {
+          return (v as any).content;
+        }
+        return JSON.stringify(v);
       });
     }
 

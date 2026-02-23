@@ -3,7 +3,7 @@
  * 支持 ChatBox 和 InputOnly 两种交互方式
  * 支持历史对话和新建对话
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Spin, Typography, Alert, Button, Space, theme, Drawer, List, Empty, Popconfirm, Input, message } from 'antd';
 import { ArrowLeftOutlined, HistoryOutlined, PlusOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
@@ -12,6 +12,7 @@ import { agentApi, sessionApi } from '../api';
 import { ChatBox } from '../components/chat';
 import httpClient from '../api/client';
 import type { Agent, Message, AgentState, AgentUIConfig } from '../types';
+import type { ExecutionEvent } from '../types/skill';
 import type { UploadFile } from 'antd/es/upload/interface';
 
 const { Title, Text } = Typography;
@@ -44,12 +45,14 @@ export const AgentViewPage: React.FC = () => {
   
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [streamingContent, setStreamingContent] = useState('');
   const [agentState, setAgentState] = useState<AgentState>({ status: 'idle' });
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
+  const [progressEvents, setProgressEvents] = useState<ExecutionEvent[]>([]);
 
   const { data: agent, isLoading, error } = useQuery<Agent | null>({
     queryKey: ['agent', id],
@@ -86,6 +89,7 @@ export const AgentViewPage: React.FC = () => {
       if (conversationId) {
         setConversationId(null);
         setSessionId(null);
+        sessionIdRef.current = null;
         setMessages([]);
       }
     },
@@ -119,6 +123,7 @@ export const AgentViewPage: React.FC = () => {
       const newSessionId = response.data.id;
       if (newSessionId) {
         setSessionId(newSessionId);
+        sessionIdRef.current = newSessionId;
       }
       return newSessionId || null;
     } catch (err) {
@@ -133,6 +138,7 @@ export const AgentViewPage: React.FC = () => {
     setConversationId(conversation.id);
     setHistoryDrawerOpen(false);
     setSessionId(null);
+    sessionIdRef.current = null;
     setAgentState({ status: 'idle' });
     setStreamingContent('');
     
@@ -160,18 +166,20 @@ export const AgentViewPage: React.FC = () => {
     setMessages([]);
     setConversationId(null);
     setSessionId(null);
+    sessionIdRef.current = null;
     setAgentState({ status: 'idle' });
     setStreamingContent('');
   }, []);
 
   const handleSendMessage = useCallback(async (content: string, files?: UploadFile[]) => {
-    let currentSessionId: string | null = sessionId;
+    let currentSessionId: string | null = sessionIdRef.current;
     
     console.log('[AgentViewPage] handleSendMessage called:', {
       urlId: id,
       agentId: agent?.id,
       areEqual: id === agent?.id,
       filesCount: files?.length,
+      filesDetail: files?.map(f => ({ name: f.name, uid: f.uid, hasOriginFileObj: !!(f as any).originFileObj })),
     });
     
     // 处理文件上传
@@ -181,31 +189,57 @@ export const AgentViewPage: React.FC = () => {
       setStreamingContent('正在上传文件...');
       
       for (const file of files) {
+        const formData = new FormData();
+        // 使用 originFileObj 获取真实的 File 对象
+        const realFile: File | undefined = (file as any).originFileObj || file;
+        
+        if (!realFile) {
+          console.error('[AgentViewPage] No valid file object for:', file.name);
+          message.error(`文件对象无效: ${file.name}`);
+          continue;
+        }
+        
+        console.log('[AgentViewPage] Uploading file:', {
+          name: file.name,
+          realFileName: realFile.name,
+          realFileSize: realFile.size,
+          realFileType: realFile.type,
+        });
+        
+        formData.append('file', realFile);
+        
         try {
-          const formData = new FormData();
-          // 使用 originFileObj 获取真实的 File 对象
-          const realFile = (file as any).originFileObj || file;
-          formData.append('file', realFile);
-          
           const uploadResponse = await httpClient.post<{ files: Array<{ path: string; filename: string }> }>(
             '/api/files/upload',
             formData
           );
           
-          if (uploadResponse.data.files?.[0]) {
+          console.log('[AgentViewPage] Upload response:', uploadResponse);
+          
+          if (uploadResponse.data.files?.[0]?.path) {
             uploadedFiles.push({
               name: file.name,
               path: uploadResponse.data.files[0].path,
             });
-            console.log('[AgentViewPage] File uploaded:', file.name, '->', uploadResponse.data.files[0].path);
+            console.log('[AgentViewPage] File uploaded successfully:', file.name, '->', uploadResponse.data.files[0].path);
+          } else {
+            console.error('[AgentViewPage] Upload response missing path:', uploadResponse.data);
+            message.error(`文件上传响应异常: ${file.name}`);
           }
         } catch (err) {
           console.error('[AgentViewPage] Failed to upload file:', file.name, err);
-          message.error(`文件上传失败: ${file.name}`);
+          message.error(`文件上传失败: ${file.name} - ${err instanceof Error ? err.message : '未知错误'}`);
         }
       }
       
       setStreamingContent('');
+      
+      // 如果有文件但上传全部失败，提示用户
+      if (uploadedFiles.length === 0 && files.length > 0) {
+        message.warning('所有文件上传失败，请重试');
+        setAgentState({ status: 'idle' });
+        return;
+      }
     }
     
     if (!currentSessionId) {
@@ -227,6 +261,7 @@ export const AgentViewPage: React.FC = () => {
           });
           currentSessionId = sessionResponse.data.id!;
           setSessionId(currentSessionId);
+          sessionIdRef.current = currentSessionId;
         } catch (err) {
           console.error('[AgentViewPage] Failed to create conversation:', err);
           message.error('创建对话失败');
@@ -244,6 +279,7 @@ export const AgentViewPage: React.FC = () => {
           
           currentSessionId = sessId;
           setSessionId(currentSessionId);
+          sessionIdRef.current = currentSessionId;
         } catch (err) {
           console.error('[AgentViewPage] Failed to create session:', err);
           message.error('创建会话失败');
@@ -276,6 +312,7 @@ export const AgentViewPage: React.FC = () => {
     setMessages(prev => [...prev, userMessage]);
     setAgentState({ status: 'streaming' });
     setStreamingContent('');
+    setProgressEvents([]);
     
     try {
       const response = await fetch(`/api/sessions/${currentSessionId}/messages`, {
@@ -321,6 +358,10 @@ export const AgentViewPage: React.FC = () => {
                 throw new Error(data.error);
               }
 
+              if (data.progressEvent) {
+                setProgressEvents(prev => [...prev, data.progressEvent]);
+              }
+
               if (data.delta) {
                 fullContent += data.delta;
                 setStreamingContent(fullContent);
@@ -356,7 +397,7 @@ export const AgentViewPage: React.FC = () => {
       setAgentState({ status: 'error', message: (err as Error).message || '发送失败' });
       setStreamingContent('');
     }
-  }, [sessionId, conversationId, messages.length, id, queryClient]);
+  }, [conversationId, messages.length, id, queryClient]);
 
   const handleCancel = useCallback(() => {
     setAgentState({ status: 'idle' });
@@ -407,7 +448,6 @@ export const AgentViewPage: React.FC = () => {
   const uiConfig: AgentUIConfig = agent.config?.ui || {
     adapter: 'chatbox',
     theme: 'auto',
-    showTitle: true,
     showStatus: true,
     allowRetry: true,
     allowRegenerate: true,
@@ -456,16 +496,14 @@ export const AgentViewPage: React.FC = () => {
             icon={<ArrowLeftOutlined />} 
             onClick={() => navigate('/agents')}
           />
-          {uiConfig.showTitle !== false && (
-            <>
-              <Title level={5} style={{ margin: 0 }}>{agent.name}</Title>
-              {provider && (
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {provider.name} / {agent.config?.model?.modelId}
-                </Text>
-              )}
-            </>
-          )}
+          <>
+            <Title level={5} style={{ margin: 0 }}>{agent.name}</Title>
+            {provider && (
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {provider.name} / {agent.config?.model?.modelId}
+              </Text>
+            )}
+          </>
         </Space>
         <Space>
           <Button 
@@ -497,6 +535,7 @@ export const AgentViewPage: React.FC = () => {
           streamingContent={streamingContent}
           state={agentState}
           placeholder={uiConfig.inputPlaceholder || '输入消息...'}
+          progressEvents={progressEvents}
           fileUpload={{
             enabled: (agent.config?.capabilities?.allowedTools?.length ?? 0) > 0,
             accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.gif',

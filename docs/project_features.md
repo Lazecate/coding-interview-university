@@ -157,7 +157,6 @@ interface AgentConfig {
   ui: {
     adapter: 'chatbox' | 'input_only' | 'api' | 'autonomous';
     theme: 'auto' | 'light' | 'dark';
-    showTitle: boolean;
     showStatus: boolean;
     allowRetry: boolean;
     allowRegenerate: boolean;

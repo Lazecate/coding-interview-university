@@ -243,8 +243,41 @@ export class AgentService {
     if (data.name !== undefined) updateData.name = data.name;
     if (data.type !== undefined) updateData.type = data.type;
     if (data.description !== undefined) updateData.description = data.description;
-    if (data.config !== undefined) updateData.config = data.config as any;
     if (data.status !== undefined) updateData.status = data.status;
+    
+    // 合并 config 而不是直接覆盖
+    if (data.config !== undefined) {
+      const existingAgent = await this.getById(id);
+      if (existingAgent) {
+        const existingConfig = existingAgent.config as unknown as AgentConfig;
+        const newConfig = data.config as AgentConfig;
+        
+        // 深度合并 config
+        updateData.config = {
+          ...existingConfig,
+          ...newConfig,
+          // 深度合并嵌套对象
+          model: {
+            ...existingConfig.model,
+            ...(newConfig.model || {}),
+          },
+          capabilities: {
+            ...existingConfig.capabilities,
+            ...(newConfig.capabilities || {}),
+          },
+          memory: {
+            ...existingConfig.memory,
+            ...(newConfig.memory || {}),
+          },
+          ui: {
+            ...existingConfig.ui,
+            ...(newConfig.ui || {}),
+          },
+        } as any;
+      } else {
+        updateData.config = data.config as any;
+      }
+    }
 
     return prisma.agent.update({
       where: { id },

@@ -122,6 +122,13 @@ export class ToolExecutor {
         return;
       }
 
+      // 检查是否为内置工具（内置工具没有数据库记录）
+      const builtinToolIds = ['web_scraper', 'document_parser', 'file_info', 'pdf_parser', 'http_request', 'code_runner', 'chart_generator'];
+      if (builtinToolIds.includes(params.toolId)) {
+        console.log(`[ToolExecutor] Skipping execution record for builtin tool: ${params.toolId}`);
+        return;
+      }
+
       // 验证 agentId 是否存在
       const agentExists = await prisma.agent.findUnique({
         where: { id: params.agentId },
@@ -130,6 +137,17 @@ export class ToolExecutor {
 
       if (!agentExists) {
         console.log(`[ToolExecutor] Skipping execution record: agent ${params.agentId} does not exist`);
+        return;
+      }
+
+      // 验证 toolId 是否存在
+      const toolExists = await prisma.tool.findUnique({
+        where: { id: params.toolId },
+        select: { id: true },
+      });
+
+      if (!toolExists) {
+        console.log(`[ToolExecutor] Skipping execution record: tool ${params.toolId} does not exist in database`);
         return;
       }
 

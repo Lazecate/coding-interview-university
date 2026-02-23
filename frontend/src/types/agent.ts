@@ -27,7 +27,6 @@ export interface AgentMemoryConfig {
 export interface AgentUIConfig {
   adapter: UIAdapterType;
   theme?: 'light' | 'dark' | 'auto';
-  showTitle?: boolean;
   showStatus?: boolean;
   allowRetry?: boolean;
   allowRegenerate?: boolean;

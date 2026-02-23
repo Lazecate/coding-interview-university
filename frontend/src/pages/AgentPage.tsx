@@ -81,7 +81,6 @@ const defaultConfig: AgentConfig = {
   ui: {
     adapter: 'chatbox',
     theme: 'auto',
-    showTitle: true,
     showStatus: true,
     allowRetry: true,
     allowRegenerate: true,
@@ -274,22 +273,32 @@ const AgentPage: React.FC = () => {
       modelId: values.config?.model?.modelId || provider?.defaultModel || provider?.models?.[0] || '',
       temperature: values.config?.model?.temperature ?? provider?.temperature ?? 0.7,
       maxTokens: values.config?.model?.maxTokens ?? provider?.maxTokens ?? 4096,
-      timeout: values.config?.model?.timeout ?? 180,
     };
     
     console.log('[AgentPage] Submitting with model config:', modelConfig);
+    
+    // 编辑时保留已有配置，只更新修改的部分
+    const existingConfig = editingAgent?.config as any;
     
     const config = {
       model: modelConfig,
       capabilities: {
         type: values.type,
-        allowedSkills: values.config?.capabilities?.allowedSkills || [],
-        allowedTools: values.config?.capabilities?.allowedTools || [],
+        // 智能合并：只更新明确提供的字段
+        allowedSkills: values.config?.capabilities?.allowedSkills !== undefined 
+          ? values.config.capabilities.allowedSkills 
+          : existingConfig?.capabilities?.allowedSkills ?? [],
+        allowedTools: values.config?.capabilities?.allowedTools !== undefined 
+          ? values.config.capabilities.allowedTools 
+          : existingConfig?.capabilities?.allowedTools ?? [],
       },
-      memory: values.config?.memory || defaultConfig.memory,
-      systemPrompt: values.config?.systemPrompt ?? (editingAgent?.config?.systemPrompt ?? ''),
+      // 保留已有 memory 配置
+      memory: values.config?.memory ?? existingConfig?.memory ?? defaultConfig.memory,
+      // 保留已有 systemPrompt
+      systemPrompt: values.config?.systemPrompt ?? existingConfig?.systemPrompt ?? '',
       ui: {
         ...defaultConfig.ui,
+        ...existingConfig?.ui,
         ...values.config?.ui,
       },
     };
@@ -584,13 +593,6 @@ const AgentPage: React.FC = () => {
               >
                 <InputNumber min={1} max={128000} style={{ width: '100%' }} />
               </Form.Item>
-              <Form.Item
-                name={['config', 'model', 'timeout']}
-                label="超时时间 (秒)"
-                tooltip="LLM 请求超时时间，默认 180 秒"
-              >
-                <InputNumber min={10} max={600} style={{ width: '100%' }} />
-              </Form.Item>
             </>
           )}
         </Space>
@@ -652,12 +654,6 @@ const AgentPage: React.FC = () => {
                       <Select.Option value="auto">跟随系统</Select.Option>
                       <Select.Option value="light">浅色</Select.Option>
                       <Select.Option value="dark">深色</Select.Option>
-                    </Select>
-                  </Form.Item>
-                  <Form.Item name={['config', 'ui', 'showTitle']} label="显示标题" valuePropName="checked">
-                    <Select disabled={editingAgent?.isSystem}>
-                      <Select.Option value={true}>是</Select.Option>
-                      <Select.Option value={false}>否</Select.Option>
                     </Select>
                   </Form.Item>
                   <Form.Item name={['config', 'ui', 'welcomeMessage']} label="欢迎消息">

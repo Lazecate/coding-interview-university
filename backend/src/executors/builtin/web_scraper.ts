@@ -142,13 +142,19 @@ async function extractWithPlaywright(url: string, options: ScraperOptions): Prom
     let usedSelector = '';
     let contentElement: any = null;
 
+    // 找到内容最丰富的元素，而不是第一个超过100字符的
+    let maxContentLength = 0;
     for (const selector of selectors) {
       // @ts-ignore - runs in browser
-      const element = document.querySelector(selector);
-      if (element && element.textContent && element.textContent.length > 100) {
-        contentElement = element;
-        usedSelector = selector;
-        break;
+      const elements = document.querySelectorAll(selector);
+      for (let i = 0; i < elements.length; i++) {
+        const el = elements[i];
+        const textLength = el.textContent?.length || 0;
+        if (textLength > maxContentLength) {
+          maxContentLength = textLength;
+          contentElement = el;
+          usedSelector = selector;
+        }
       }
     }
 
@@ -179,6 +185,8 @@ async function extractWithPlaywright(url: string, options: ScraperOptions): Prom
     // @ts-ignore - runs in browser
     const publishDate = doc.querySelector('meta[property="article:published_time"]')?.getAttribute('content') ||
     // @ts-ignore - runs in browser
+                        doc.querySelector('meta[property="og:article:published_time"]')?.getAttribute('content') ||
+    // @ts-ignore - runs in browser
                         doc.querySelector('time')?.getAttribute('datetime') ||
                         undefined;
     // @ts-ignore - runs in browser
@@ -203,9 +211,12 @@ async function extractWithPlaywright(url: string, options: ScraperOptions): Prom
       summary,
       tags,
       textContent,
-      usedSelector
+      usedSelector,
+      maxContentLength
     };
   }, { selectors: contentSelectors, excludes: excludeSelectors });
+
+  console.log(`[WebScraper] Playwright 选择了选择器: ${result.usedSelector}, 内容长度: ${result.maxContentLength}`);
 
   await browser.close();
 
@@ -238,15 +249,22 @@ async function extractWithCheerio(url: string, options: ScraperOptions): Promise
 
   let contentElement: any = null;
   let usedSelector = '';
+  let maxContentLength = 0;
 
+  // 找到内容最丰富的元素
   for (const selector of contentSelectors) {
-    const element = $(selector);
-    if (element.length > 0 && element.text().length > 100) {
-      contentElement = element.first();
-      usedSelector = selector;
-      break;
-    }
+    const elements = $(selector);
+    elements.each((_i: number, el: any) => {
+      const textLength = $(el).text().length;
+      if (textLength > maxContentLength) {
+        maxContentLength = textLength;
+        contentElement = $(el);
+        usedSelector = selector;
+      }
+    });
   }
+
+  console.log(`[WebScraper] Cheerio 选择了选择器: ${usedSelector}, 内容长度: ${maxContentLength}`);
 
   if (!contentElement) {
     contentElement = $('body');
@@ -261,21 +279,37 @@ async function extractWithCheerio(url: string, options: ScraperOptions): Promise
   const title = $('meta[property="og:title"]').attr('content') ||
                  $('title').text().trim() ||
                  $('h1').first().text().trim() ||
+                 $('h2').first().text().trim() ||
                  '';
   const author = $('meta[name="author"]').attr('content') ||
                   $('meta[property="article:author"]').attr('content') ||
+                  $('meta[property="og:article:author"]').attr('content') ||
+                  $('.author').first().text().trim() ||
                   undefined;
   const publishDate = $('meta[property="article:published_time"]').attr('content') ||
-                $('time').attr('datetime') ||
-                undefined;
+                      $('meta[property="og:article:published_time"]').attr('content') ||
+                      $('time').attr('datetime') ||
+                      $('.publish-date').first().text().trim() ||
+                      $('.date').first().text().trim() ||
+                      undefined;
   const summary = $('meta[name="description"]').attr('content') ||
                   $('meta[property="og:description"]').attr('content') ||
+                  $('meta[property="twitter:description"]').attr('content') ||
+                  $('.summary').first().text().trim() ||
+                  $('.excerpt').first().text().trim() ||
                   undefined;
   
   const tags: string[] = [];
   $('meta[property="article:tag"]').each((_i: number, el: any) => {
     const tag = $(el).attr('content');
     if (tag) tags.push(tag);
+  });
+
+  $('.tags a, .tag a').each((_i: number, el: any) => {
+    const tag = $(el).text().trim();
+    if (tag && !tags.includes(tag)) {
+      tags.push(tag);
+    }
   });
 
   const textContent = clonedElement.text();

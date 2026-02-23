@@ -21,6 +21,7 @@ const ChatPage: React.FC = () => {
       const response = await agentApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const { data: sessions, isLoading: sessionsLoading } = useQuery({
@@ -29,6 +30,7 @@ const ChatPage: React.FC = () => {
       const response = await sessionApi.list();
       return response.data;
     },
+    refetchOnMount: 'always',
   });
 
   const { data: sessionMessages = [], refetch: refetchMessages } = useQuery({

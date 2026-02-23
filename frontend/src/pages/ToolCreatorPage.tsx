@@ -93,6 +93,7 @@ export const ToolCreatorPage: React.FC = () => {
       const response = await httpClient.get<{ items: any[] }>('/api/agents');
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const toolCreatorAgent = agents.find((agent: any) => agent.isSystem && agent.subType === 'tool_creator');

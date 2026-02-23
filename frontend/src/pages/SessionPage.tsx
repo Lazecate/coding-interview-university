@@ -17,6 +17,7 @@ const SessionPage: React.FC = () => {
       const response = await sessionApi.list();
       return response.data;
     },
+    refetchOnMount: 'always',
   });
 
   const deleteMutation = useMutation({

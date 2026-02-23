@@ -6,7 +6,6 @@ import { llmService } from '../../llm/index.js';
  * Step 执行器
  */
 export class StepExecutor {
-  private stepResults: StepResult[] = [];
   private onProgress?: ProgressCallback;
 
   /**
@@ -251,17 +250,9 @@ export class StepExecutor {
       throw new Error('Agent model configuration is missing');
     }
 
-    // 构建完整的 prompt，包含上下文变量
-    let fullPrompt = resolvedPrompt;
-    
-    // 如果有 article 输入，添加到 prompt
-    if (context.input.article) {
-      fullPrompt = `文章内容：\n${context.input.article}\n\n任务：\n${resolvedPrompt}`;
-    }
-
     const response = await llmService.chat(provider, {
       model: modelId,
-      messages: [{ role: 'user', content: fullPrompt }],
+      messages: [{ role: 'user', content: resolvedPrompt }],
       temperature: step.modelConfig?.temperature ?? config?.model?.temperature,
       maxTokens: step.modelConfig?.maxTokens ?? config?.model?.maxTokens,
     });
@@ -321,7 +312,6 @@ export class StepExecutor {
       if (matchedBranch.steps.length > 0) {
         console.log(`[StepExecutor] Executing branch "${matchedBranch.name}" with ${matchedBranch.steps.length} steps`);
         const branchResults = await this.executeSteps(matchedBranch.steps, context);
-        this.stepResults.push(...branchResults);
         
         const lastStep = branchResults[branchResults.length - 1];
         if (lastStep && lastStep.output) {
@@ -349,7 +339,6 @@ export class StepExecutor {
 
       console.log(`[StepExecutor] Executing default steps with ${step.defaultSteps.length} steps`);
       const defaultResults = await this.executeSteps(step.defaultSteps, context);
-      this.stepResults.push(...defaultResults);
       
       const lastStep = defaultResults[defaultResults.length - 1];
       if (lastStep && lastStep.output) {
@@ -437,8 +426,12 @@ export class StepExecutor {
    */
   private resolveVariables(value: unknown, context: ExecutionContext): unknown {
     if (typeof value === 'string') {
-      return value.replace(/\$\{variables\.(\w+)\}/g, (_, key) => {
+      console.log(`[StepExecutor] resolveVariables input:`, value.substring(0, 200));
+      console.log(`[StepExecutor] context.variables keys:`, Object.keys(context.variables));
+      
+      const result = value.replace(/\$\{variables\.(\w+)\}/g, (_, key) => {
         const v = context.variables[key];
+        console.log(`[StepExecutor] Resolving variable '${key}':`, typeof v, v === undefined ? 'undefined' : (typeof v === 'string' ? v.substring(0, 100) : JSON.stringify(v).substring(0, 100)));
         if (v === undefined) return '';
         if (typeof v === 'string') return v;
         if (typeof v === 'object' && v !== null && 'content' in v && typeof (v as any).content === 'string') {
@@ -446,6 +439,9 @@ export class StepExecutor {
         }
         return JSON.stringify(v);
       });
+      
+      console.log(`[StepExecutor] resolveVariables output:`, result.substring(0, 200));
+      return result;
     }
 
     if (Array.isArray(value)) {

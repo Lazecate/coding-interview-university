@@ -4,6 +4,7 @@ import { sessionService } from './session.service.js';
 import { messageService } from './message.service.js';
 import { conversationService } from './conversation.service.js';
 import { toolExecutor } from '../executors/tool.executor.js';
+import { toolRegistry } from '../executors/tool.registry.js';
 import { toolService } from './tool.service.js';
 import { skillService } from './skill.service.js';
 import { skillExecutor } from '../executors/skill/skill.executor.js';
@@ -449,6 +450,7 @@ ${fileInfo}
 
   /**
    * 获取 Agent 可用的 Tool 定义（包括 Tools 和 Skills）
+   * function.name 使用工具/技能名称（用户友好），执行时通过名称映射到 ID
    */
   private async getToolDefinitions(agentId: string): Promise<ToolDefinition[]> {
     const agent = await agentService.getById(agentId);
@@ -460,14 +462,32 @@ ${fileInfo}
     const config = agent.config as unknown as AgentConfig;
     const toolDefinitions: ToolDefinition[] = [];
 
-    // 添加 Tools
     if (config.capabilities?.allowedTools) {
       console.log('[ChatService] getToolDefinitions: allowedTools =', config.capabilities.allowedTools);
       
       for (const toolId of config.capabilities.allowedTools) {
         const tool = await toolService.getById(toolId);
         if (!tool) {
-          console.log(`[ChatService] getToolDefinitions: Tool ${toolId} not found`);
+          const builtinDef = toolRegistry.getTool(toolId);
+          if (builtinDef) {
+            console.log(`[ChatService] getToolDefinitions: Adding builtin tool ${toolId}`, {
+              name: builtinDef.name,
+            });
+            toolDefinitions.push({
+              type: 'function',
+              function: {
+                name: builtinDef.name,
+                description: builtinDef.description || '',
+                parameters: builtinDef.inputSchema || {
+                  type: 'object',
+                  properties: {},
+                  required: [],
+                },
+              },
+            });
+          } else {
+            console.log(`[ChatService] getToolDefinitions: Tool ${toolId} not found`);
+          }
           continue;
         }
 
@@ -480,7 +500,7 @@ ${fileInfo}
         toolDefinitions.push({
           type: 'function',
           function: {
-            name: toolId,
+            name: tool.name,
             description: tool.description || '',
             parameters: toolConfig.inputSchema || {
               type: 'object',
@@ -492,7 +512,6 @@ ${fileInfo}
       }
     }
 
-    // 添加 Skills 作为工具
     if (config.capabilities?.allowedSkills) {
       console.log('[ChatService] getToolDefinitions: allowedSkills =', config.capabilities.allowedSkills);
       
@@ -512,7 +531,7 @@ ${fileInfo}
         toolDefinitions.push({
           type: 'function',
           function: {
-            name: skillId,
+            name: skill.name,
             description: skill.description || `执行技能: ${skill.name}`,
             parameters: skillConfig?.inputSchema || {
               type: 'object',
@@ -530,6 +549,7 @@ ${fileInfo}
 
   /**
    * 执行 Tool/Skill 调用
+   * 通过名称映射到 ID，使用 ID 执行
    */
   private async executeToolCalls(
     toolCalls: ToolCall[],
@@ -540,10 +560,17 @@ ${fileInfo}
     const results: Array<{ toolCallId: string; result: string; returnDirect?: boolean }> = [];
 
     const availableSkills = await this.getAvailableSkills(agentId);
-    const skillIdMap = new Map<string, string>();
+    const skillNameToIdMap = new Map<string, string>();
     availableSkills.forEach(s => {
-      skillIdMap.set(s.id, s.id);
-      skillIdMap.set(s.name, s.id);
+      skillNameToIdMap.set(s.name, s.id);
+      skillNameToIdMap.set(s.id, s.id);
+    });
+
+    const availableTools = await this.getAvailableTools(agentId);
+    const toolNameToIdMap = new Map<string, string>();
+    availableTools.forEach(t => {
+      toolNameToIdMap.set(t.name, t.id);
+      toolNameToIdMap.set(t.id, t.id);
     });
 
     for (const toolCall of toolCalls) {
@@ -557,20 +584,22 @@ ${fileInfo}
         const input = JSON.parse(toolCall.function.arguments);
         console.log('[ChatService] Parsed input:', input);
 
-        const toolName = toolCall.function.name;
+        const calledName = toolCall.function.name;
         let resultContent: string;
         let returnDirect = false;
 
-        const skillId = skillIdMap.get(toolName);
+        const skillId = skillNameToIdMap.get(calledName);
+        const toolId = toolNameToIdMap.get(calledName);
+
         if (skillId) {
           const skillConfig = await skillService.getById(skillId);
           if (skillConfig?.config) {
             const config = skillConfig.config as any;
             returnDirect = config.returnDirect === true;
-            console.log(`[ChatService] Skill ${toolName} returnDirect: ${returnDirect}`);
+            console.log(`[ChatService] Skill "${calledName}" returnDirect: ${returnDirect}`);
           }
           
-          console.log(`[ChatService] Executing Skill: ${toolName} (resolved to ${skillId})`);
+          console.log(`[ChatService] Executing Skill: "${calledName}" -> ID: ${skillId}`);
           const skillResult = await skillExecutor.execute({
             skillId: skillId,
             input,
@@ -590,18 +619,18 @@ ${fileInfo}
           } else {
             resultContent = JSON.stringify({ error: skillResult.error });
           }
-          console.log(`[ChatService] Skill ${toolName} executed: ${skillResult.success}`);
-        } else {
-          // 执行 Tool
+          console.log(`[ChatService] Skill "${calledName}" executed: ${skillResult.success}`);
+        } else if (toolId) {
+          console.log(`[ChatService] Executing Tool: "${calledName}" -> ID: ${toolId}`);
           const result = await toolExecutor.execute({
-            toolId: toolName,
+            toolId: toolId,
             input,
             agentId,
             sessionId,
           });
 
           console.log('[ChatService] Tool execution result:', {
-            toolId: toolName,
+            toolId: toolId,
             success: result.success,
             output: result.output,
             error: result.error,
@@ -610,7 +639,6 @@ ${fileInfo}
           if (result.success && result.output) {
             const output = result.output as any;
             
-            // 优先处理 chartData（前端渲染方案）
             if (output.chartData) {
               resultContent = JSON.stringify({
                 success: true,
@@ -620,7 +648,6 @@ ${fileInfo}
               });
               console.log(`[ChatService] Tool returned chartData for frontend rendering`);
             }
-            // 处理图片数据（如果有有效的图片）
             else if (output.chartImage || output.image) {
               const imageData = output.chartImage || output.image;
               try {
@@ -657,7 +684,10 @@ ${fileInfo}
           } else {
             resultContent = JSON.stringify({ error: result.error });
           }
-          console.log(`[ChatService] Tool ${toolName} executed: ${result.success}`);
+          console.log(`[ChatService] Tool "${calledName}" executed: ${result.success}`);
+        } else {
+          resultContent = JSON.stringify({ error: `Unknown tool or skill: ${calledName}` });
+          console.log(`[ChatService] Unknown tool/skill: ${calledName}`);
         }
 
         results.push({
@@ -696,6 +726,31 @@ ${fileInfo}
       }
     }
     return skills;
+  }
+
+  /**
+   * 获取 Agent 可用的 Tools（包含 ID 和名称）
+   */
+  private async getAvailableTools(agentId: string): Promise<Array<{ id: string; name: string }>> {
+    const agent = await agentService.getById(agentId);
+    if (!agent || !agent.config) return [];
+    
+    const config = agent.config as unknown as AgentConfig;
+    const toolIds = config.capabilities?.allowedTools || [];
+    
+    const tools: Array<{ id: string; name: string }> = [];
+    for (const toolId of toolIds) {
+      const tool = await toolService.getById(toolId);
+      if (tool) {
+        tools.push({ id: tool.id, name: tool.name });
+      } else {
+        const builtinDef = toolRegistry.getTool(toolId);
+        if (builtinDef) {
+          tools.push({ id: builtinDef.id, name: builtinDef.name });
+        }
+      }
+    }
+    return tools;
   }
 }
 

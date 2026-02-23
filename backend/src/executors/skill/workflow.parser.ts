@@ -95,17 +95,38 @@ export class WorkflowParser {
       }
     };
 
-    if (step.parameters) {
-      extractFromValue(step.parameters);
-    }
+    const extractFromStep = (s: Step): void => {
+      if (s.parameters) {
+        extractFromValue(s.parameters);
+      }
 
-    if (step.prompt) {
-      extractFromValue(step.prompt);
-    }
+      if (s.prompt) {
+        extractFromValue(s.prompt);
+      }
 
-    if (step.condition) {
-      extractFromValue(step.condition);
-    }
+      if (s.condition) {
+        extractFromValue(s.condition);
+      }
+
+      if (s.branches) {
+        for (const branch of s.branches) {
+          if (branch.condition && branch.condition.variable) {
+            dependencies.push(branch.condition.variable);
+          }
+          for (const branchStep of branch.steps) {
+            extractFromStep(branchStep);
+          }
+        }
+      }
+
+      if (s.defaultSteps) {
+        for (const defaultStep of s.defaultSteps) {
+          extractFromStep(defaultStep);
+        }
+      }
+    };
+
+    extractFromStep(step);
 
     return [...new Set(dependencies)];
   }

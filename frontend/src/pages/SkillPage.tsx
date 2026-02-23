@@ -77,6 +77,7 @@ const SkillPage: React.FC = () => {
       const response = await skillApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const { data: tools } = useQuery({
@@ -85,6 +86,7 @@ const SkillPage: React.FC = () => {
       const response = await skillApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const { data: allSkills } = useQuery({
@@ -93,6 +95,7 @@ const SkillPage: React.FC = () => {
       const response = await skillApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const createMutation = useMutation({

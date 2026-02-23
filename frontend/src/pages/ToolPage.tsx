@@ -57,6 +57,7 @@ const ToolPage: React.FC = () => {
       const response = await toolApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const deleteMutation = useMutation({

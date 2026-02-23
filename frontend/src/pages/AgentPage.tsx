@@ -112,6 +112,7 @@ const AgentPage: React.FC = () => {
       const response = await agentApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const { data: tools } = useQuery({
@@ -120,6 +121,7 @@ const AgentPage: React.FC = () => {
       const response = await toolApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const { data: skills } = useQuery({
@@ -128,6 +130,7 @@ const AgentPage: React.FC = () => {
       const response = await skillApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
   });
 
   const { data: llmProviders = [] } = useQuery<LLMProvider[]>({

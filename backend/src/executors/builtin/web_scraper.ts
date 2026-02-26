@@ -7,6 +7,12 @@ interface ExtractedContent {
   content: string;
   summary?: string;
   tags?: string[];
+  images?: Array<{
+    src: string;
+    alt?: string;
+    width?: number;
+    height?: number;
+  }>;
   metadata: {
     source: string;
     engine: 'playwright' | 'cheerio' | 'fetch';
@@ -14,6 +20,7 @@ interface ExtractedContent {
     crawlDate: string;
     contentSelector?: string;
     wordCount?: number;
+    imageCount?: number;
   };
 }
 
@@ -127,13 +134,15 @@ async function extractWithPlaywright(url: string, options: ScraperOptions): Prom
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   
-  await page.goto(url, {
-    waitUntil: 'domcontentloaded',
+  const response = await page.goto(url, {
+    waitUntil: 'networkidle',
     timeout: options.timeout || 30000
   });
 
-  const contentSelectors = options.contentSelectors || getDefaultContentSelectors();
+  let contentSelectors = options.contentSelectors || getDefaultContentSelectors();
   const excludeSelectors = options.excludeSelectors || getDefaultExcludeSelectors();
+
+  contentSelectors = getSiteSpecificSelectors(url, contentSelectors);
 
   const result = await page.evaluate((data: any) => {
     const selectors = data.selectors;
@@ -202,6 +211,20 @@ async function extractWithPlaywright(url: string, options: ScraperOptions): Prom
       if (tag) tags.push(tag);
     });
 
+    const images: any[] = [];
+    const contentImages = (clonedContent as any).querySelectorAll('img');
+    contentImages.forEach((img: any) => {
+      const src = img.src || img.getAttribute('data-src') || img.getAttribute('data-lazy-src');
+      if (src && !src.startsWith('data:') && !src.includes('avatar') && !src.includes('icon') && !src.includes('logo')) {
+        images.push({
+          src: src,
+          alt: img.alt || undefined,
+          width: img.width || undefined,
+          height: img.height || undefined
+        });
+      }
+    });
+
     const textContent = (clonedContent as any).textContent || '';
 
     return {
@@ -211,6 +234,7 @@ async function extractWithPlaywright(url: string, options: ScraperOptions): Prom
       summary,
       tags,
       textContent,
+      images,
       usedSelector,
       maxContentLength
     };
@@ -226,6 +250,7 @@ async function extractWithPlaywright(url: string, options: ScraperOptions): Prom
     publishDate: result.publishDate,
     summary: result.summary,
     tags: result.tags,
+    images: result.images,
     contentSelector: result.usedSelector
   });
 }
@@ -233,19 +258,37 @@ async function extractWithPlaywright(url: string, options: ScraperOptions): Prom
 async function extractWithCheerio(url: string, options: ScraperOptions): Promise<ExtractedContent> {
   const cheerio = await import('cheerio');
   
+  const isXiaohongshu = url.includes('xiaohongshu.com');
+  const requestHeaders: Record<string, string> = isXiaohongshu ? {
+    'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.5,en;q=0.3',
+    'Accept-Encoding': 'gzip, deflate, br',
+    'Connection': 'keep-alive',
+    'Cache-Control': 'no-cache',
+    'Pragma': 'no-cache',
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': 'none',
+    'Sec-Fetch-User': '?1',
+    'Upgrade-Insecure-Requests': '1'
+  } : {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.5,en;q=0.3',
+  };
+  
   const response = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-      'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.5,en;q=0.3',
-    },
+    headers: requestHeaders,
     signal: AbortSignal.timeout(options.timeout || 30000),
   });
 
   const $ = cheerio.load(await response.text());
 
-  const contentSelectors = options.contentSelectors || getDefaultContentSelectors();
+  let contentSelectors = options.contentSelectors || getDefaultContentSelectors();
   const excludeSelectors = options.excludeSelectors || getDefaultExcludeSelectors();
+
+  contentSelectors = getSiteSpecificSelectors(url, contentSelectors);
 
   let contentElement: any = null;
   let usedSelector = '';
@@ -312,6 +355,19 @@ async function extractWithCheerio(url: string, options: ScraperOptions): Promise
     }
   });
 
+  const images: Array<{ src: string; alt?: string; width?: number; height?: number; }> = [];
+  clonedElement.find('img').each((_i: number, el: any) => {
+    const src = $(el).attr('src') || $(el).attr('data-src') || $(el).attr('data-lazy-src');
+    if (src && !src.startsWith('data:') && !src.includes('avatar') && !src.includes('icon') && !src.includes('logo')) {
+      images.push({
+        src: src,
+        alt: $(el).attr('alt') || undefined,
+        width: parseInt($(el).attr('width') || '0') || undefined,
+        height: parseInt($(el).attr('height') || '0') || undefined
+      });
+    }
+  });
+
   const textContent = clonedElement.text();
 
   return formatResult(url, textContent, 'cheerio', {
@@ -320,6 +376,7 @@ async function extractWithCheerio(url: string, options: ScraperOptions): Promise
     publishDate,
     summary,
     tags,
+    images,
     contentSelector: usedSelector
   });
 }
@@ -364,7 +421,24 @@ function getDefaultContentSelectors(): string[] {
     '.content',
     '.main-content',
     '#main',
-    'main'
+    'main',
+    '.article-body',
+    '.article__body',
+    '.story-body',
+    '.post-body',
+    '.page-content',
+    '.single-content',
+    '.article__content',
+    '.post__content',
+    '.teaser-article',
+    '.full-article',
+    '.article__body-content',
+    '.article-body-content',
+    '[data-component="article-body"]',
+    '.RichTextArticleBody',
+    '.article-text',
+    '.story-content',
+    '.paywall-content'
   ];
 }
 
@@ -389,6 +463,71 @@ function getDefaultExcludeSelectors(): string[] {
     '.related-posts',
     'noscript'
   ];
+}
+
+function getSiteSpecificSelectors(url: string, defaultSelectors: string[]): string[] {
+  const siteSpecificSelectors: Record<string, string[]> = {
+    'technologyreview.com': [
+      '.article__body',
+      '.article-body',
+      '.article-body-content',
+      '.article__content',
+      '.body-content',
+      '.story-body',
+      '[data-component="article-body"]',
+      '.RichTextArticleBody'
+    ],
+    'douban.com': [
+      '.note',
+      '.note-content',
+      '.content',
+      '.bd',
+      '.markdown-body',
+      '.rich-content',
+      '.topic-content',
+      '.article'
+    ],
+    'medium.com': [
+      '.articleBody',
+      '.postArticle-content',
+      '.article-content',
+      '[data-component="paragraph"]'
+    ],
+    'substack.com': [
+      '.article-content',
+      '.post-content',
+      '.body'
+    ],
+    'news.ycombinator.com': [
+      '.comment',
+      '.comment-body',
+      '.main'
+    ],
+    'reddit.com': [
+      '.shreddit-comment',
+      '[data-testid="comment"]',
+      '.post-content'
+    ],
+    'xiaohongshu.com': [
+      '.note-detail',
+      '.note-content',
+      '.content',
+      '.detail-content',
+      '[class*="note"]',
+      '[class*="content"]',
+      '#detail-desc',
+      '.user-generated-content'
+    ]
+  };
+
+  for (const [domain, selectors] of Object.entries(siteSpecificSelectors)) {
+    if (url.includes(domain)) {
+      console.log(`[WebScraper] 检测到特定网站: ${domain}, 添加专属选择器`);
+      return [...selectors, ...defaultSelectors];
+    }
+  }
+
+  return defaultSelectors;
 }
 
 function cleanText(text: string): string {
@@ -420,6 +559,12 @@ function formatResult(
     publishDate?: string;
     summary?: string;
     tags?: string[];
+    images?: Array<{
+      src: string;
+      alt?: string;
+      width?: number;
+      height?: number;
+    }>;
     contentSelector?: string;
   }
 ): ExtractedContent {
@@ -434,13 +579,15 @@ function formatResult(
     content: cleanedContent,
     summary: extra?.summary,
     tags: extra?.tags,
+    images: extra?.images,
     metadata: {
       source: 'direct_url',
       engine,
       url,
       crawlDate: new Date().toISOString(),
       contentSelector: extra?.contentSelector,
-      wordCount: cleanedContent.split(/\s+/).length
+      wordCount: cleanedContent.split(/\s+/).length,
+      imageCount: extra?.images?.length || 0
     }
   };
 }

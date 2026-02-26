@@ -33,7 +33,7 @@ export const InputBox: React.FC<InputBoxProps> = ({
   onSend,
   onClear,
   placeholder = '输入消息... (Enter 发送, Shift+Enter 换行)',
-  maxLength = 4000,
+  maxLength = 10000,
   disabled = false,
   loading = false,
   showCount = true,

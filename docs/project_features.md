@@ -217,7 +217,85 @@ data: {"type":"done"}
 - 文件大小限制：100MB
 - 自动解析文件类型
 
-### 3.5 Agent 协作模式 ❌ 待实现
+### 3.5 Agent 与 Tool/Skill 交互机制 ✅ 已实现
+
+#### 3.5.1 名称到 ID 的映射设计
+
+系统采用**用户友好名称 + 内部 ID 映射**的双层设计：
+
+| 层级 | 使用内容 | 说明 |
+|------|---------|------|
+| **用户交互层** | 名称（如 "API调用管理"、"Web Scraper"） | 用户友好的标识，LLM 可理解 |
+| **LLM 工具定义** | 名称 | `function.name` 使用名称而非 ID |
+| **代码执行层** | ID（如 `cmls502ir0004bws6v171qs7o`） | 可靠的唯一标识，用于实际执行 |
+
+#### 3.5.2 工具定义生成流程
+
+```typescript
+// getToolDefinitions 方法
+// LLM 收到的工具定义使用名称作为 function.name
+
+// 内置工具示例
+{
+  type: 'function',
+  function: {
+    name: 'Web Scraper',        // 用户友好的名称
+    description: '抓取网页内容，提取标题、描述、正文和链接',
+    parameters: { ... }
+  }
+}
+
+// Skill 示例
+{
+  type: 'function',
+  function: {
+    name: 'API调用管理',        // Skill 名称
+    description: '执行技能: API调用管理',
+    parameters: { ... }
+  }
+}
+```
+
+#### 3.5.3 执行时的名称映射
+
+```typescript
+// executeToolCalls 方法
+// 构建名称 -> ID 的映射表
+
+const skillNameToIdMap = new Map<string, string>();
+skillNameToIdMap.set('API调用管理', 'cmls502ir0004bws6v171qs7o');
+skillNameToIdMap.set('文本预处理', 'cmlx8rxcm000pq7s6i81nbnpf');
+
+const toolNameToIdMap = new Map<string, string>();
+toolNameToIdMap.set('Web Scraper', 'web_scraper');
+toolNameToIdMap.set('HTTP Request', 'http_request');
+
+// LLM 调用 "API调用管理" 时，通过名称查找 ID 并执行
+const skillId = skillNameToIdMap.get('API调用管理');  // 返回 ID
+```
+
+#### 3.5.4 用户调用示例
+
+用户可以通过自然语言调用工具和技能：
+
+```
+用户: "帮我调用 API调用管理 处理这个请求"
+LLM: 识别到 "API调用管理"，调用对应的 Skill
+
+用户: "使用 Web Scraper 抓取这个网页"
+LLM: 识别到 "Web Scraper"，调用对应的内置工具
+```
+
+#### 3.5.5 关键代码文件
+
+| 文件 | 说明 |
+|------|------|
+| [chat.service.ts](../backend/src/services/chat.service.ts) | `getToolDefinitions()` 生成工具定义，`executeToolCalls()` 执行映射 |
+| [tool.registry.ts](../backend/src/executors/tool.registry.ts) | 内置工具注册表 |
+| [skill.executor.ts](../backend/src/executors/skill/skill.executor.ts) | Skill 执行引擎 |
+| [step.executor.ts](../backend/src/executors/skill/step.executor.ts) | Step 执行器 |
+
+### 3.6 Agent 协作模式 ❌ 待实现
 
 > 以下协作模式在架构设计中已规划，但尚未实现：
 
@@ -305,43 +383,150 @@ interface Workflow {
 |-----------|------|------|
 | `tool_call` | 调用工具 | ✅ 已实现 |
 | `llm_call` | LLM 推理 | ✅ 已实现 |
+| `condition` | 条件分支 | ✅ 已实现 |
+| `transform` | 数据转换 | ✅ 已实现 |
 | `dialog` | 与用户交互 | ❌ 待实现 |
-| `condition` | 条件分支 | ❌ 待实现 |
 | `loop` | 循环执行 | ❌ 待实现 |
 | `parallel` | 并行执行 | ❌ 待实现 |
-| `transform` | 数据转换 | ❌ 待实现 |
 
 **已实现的 Step 结构：**
 
 ```typescript
 interface Step {
   id: string;
-  type: 'tool_call' | 'llm_call';
+  type: 'tool_call' | 'llm_call' | 'condition' | 'transform';
   name: string;
-  config: {
-    // tool_call 配置
-    toolId?: string;
-    input?: Record<string, unknown>;
-    
-    // llm_call 配置
-    prompt?: string;
-    model?: string;
-  };
+  
+  // tool_call 配置
+  toolId?: string;           // 工具 ID（使用小写下划线格式，如 web_scraper）
+  parameters?: Record<string, unknown>;
+  
+  // llm_call 配置
+  prompt?: string;
+  modelConfig?: { temperature?: number; maxTokens?: number };
+  
+  // condition 配置（分支结构）
+  branches?: Branch[];
+  defaultSteps?: Step[];
+  
+  // transform 配置
+  transformation?: string;
+  
+  // 通用配置
+  outputVariable?: string;   // 输出变量名
+  outputField?: string;      // 输出字段名
+  onError?: 'continue' | 'stop' | 'retry';
+  maxRetries?: number;
+}
+
+// 分支定义
+interface Branch {
+  id: string;
+  name: string;
+  condition: BranchCondition;
+  steps: Step[];
+}
+
+// 分支条件
+interface BranchCondition {
+  variable: string;                              // 变量名
+  operator: 'eq' | 'ne' | 'gt' | 'lt' | 'gte' | 'lte' | 'contains' | 'matches' | 'in';
+  value: string | string[];                      // 比较值
 }
 ```
 
-### 4.5 Skill 执行引擎 ⏳ 部分实现
+**Step 执行流程：**
+
+```
+Skill 执行
+    ↓
+Workflow 选择（默认或指定）
+    ↓
+Step 顺序执行
+    ├── tool_call: 调用工具执行器
+    ├── llm_call: 调用 LLM 推理
+    ├── condition: 评估条件，选择分支执行
+    └── transform: 执行数据转换
+    ↓
+输出结果提取
+```
+
+### 4.5 Skill 执行引擎 ✅ 已实现
 
 **已实现：**
 - ✅ 基础执行流程
 - ✅ Step 顺序执行
 - ✅ 执行结果记录
+- ✅ 条件分支执行（condition step）
+- ✅ 数据转换（transform step）
+- ✅ 变量引用解析（`${variables.xxx}`）
+- ✅ 执行进度回调（SSE 推送）
+- ✅ 错误处理（onError 配置）
 
 **待实现：**
 - ❌ 状态管理（暂停/恢复）
-- ❌ 错误重试机制
-- ❌ 条件分支执行
+- ❌ 错误重试机制（maxRetries）
 - ❌ 并行执行优化
+
+**执行流程图：**
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Skill 执行流程                            │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  1. 获取 Skill 定义                                          │
+│     └── skillService.getDefinition(skillId)                 │
+│                                                             │
+│  2. 检查 Skill 可用性                                        │
+│     └── skillService.isAvailable(skillId)                   │
+│                                                             │
+│  3. 选择 Workflow                                            │
+│     └── defaultWorkflowId 或指定 workflowId                  │
+│                                                             │
+│  4. 验证并解析 Workflow                                      │
+│     ├── workflowParser.validate()                           │
+│     └── workflowParser.buildExecutionGraph()                │
+│                                                             │
+│  5. 顺序执行 Steps                                           │
+│     ├── tool_call → toolExecutor.execute()                  │
+│     ├── llm_call → llmService.chat()                        │
+│     ├── condition → 评估条件，执行分支                        │
+│     └── transform → 执行转换函数                             │
+│                                                             │
+│  6. 提取输出结果                                             │
+│     └── 根据 outputSchema 提取 outputFields                  │
+│                                                             │
+│  7. 记录执行结果                                             │
+│     └── prisma.execution.create()                           │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 4.6 Skill 内工具 ID 规范 ✅ 已实现
+
+**重要：** Skill 的 Step 中引用工具时，`toolId` 必须使用**小写下划线格式**：
+
+| 正确格式 | 错误格式 |
+|---------|---------|
+| `web_scraper` | `Web_Scraper` |
+| `http_request` | `Http_Request` |
+| `json_path` | `JSON_Path` |
+| `document_parser` | `Document_Parser` |
+
+**内置工具 ID 列表：**
+
+| 工具名称 | toolId |
+|---------|--------|
+| Calculator | `calculator` |
+| Text Transform | `text_transform` |
+| JSON Path | `json_path` |
+| DateTime | `datetime` |
+| File Info | `file_info` |
+| Document Parser | `document_parser` |
+| PDF Parser | `pdf_parser` |
+| HTTP Request | `http_request` |
+| Web Scraper | `web_scraper` |
 
 ---
 

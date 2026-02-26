@@ -259,7 +259,36 @@ export class StepExecutor {
 
     console.log(`[StepExecutor] LLM response:`, response.content?.substring(0, 100));
 
-    return response.content || '';
+    const content = response.content || '';
+    
+    return this.tryParseJsonResponse(content);
+  }
+
+  /**
+   * 尝试解析 JSON 响应
+   * 如果响应内容是有效的 JSON，返回解析后的对象；否则返回原始字符串
+   */
+  private tryParseJsonResponse(content: string): Record<string, unknown> | string {
+    const trimmed = content.trim();
+    
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+        (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        return content;
+      }
+    }
+    
+    const jsonMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (jsonMatch) {
+      try {
+        return JSON.parse(jsonMatch[1].trim());
+      } catch {
+      }
+    }
+    
+    return content;
   }
 
   /**
@@ -423,15 +452,16 @@ export class StepExecutor {
 
   /**
    * 解析变量引用
+   * 支持嵌套属性引用，如 ${variables.apiConfig.apiEndpoint}
    */
   private resolveVariables(value: unknown, context: ExecutionContext): unknown {
     if (typeof value === 'string') {
       console.log(`[StepExecutor] resolveVariables input:`, value.substring(0, 200));
       console.log(`[StepExecutor] context.variables keys:`, Object.keys(context.variables));
       
-      const result = value.replace(/\$\{variables\.(\w+)\}/g, (_, key) => {
-        const v = context.variables[key];
-        console.log(`[StepExecutor] Resolving variable '${key}':`, typeof v, v === undefined ? 'undefined' : (typeof v === 'string' ? v.substring(0, 100) : JSON.stringify(v).substring(0, 100)));
+      const result = value.replace(/\$\{variables\.([\w.]+)\}/g, (_, path) => {
+        const v = this.getNestedValue(context.variables, path);
+        console.log(`[StepExecutor] Resolving variable '${path}':`, typeof v, v === undefined ? 'undefined' : (typeof v === 'string' ? v.substring(0, 100) : JSON.stringify(v).substring(0, 100)));
         if (v === undefined) return '';
         if (typeof v === 'string') return v;
         if (typeof v === 'object' && v !== null && 'content' in v && typeof (v as any).content === 'string') {
@@ -457,6 +487,30 @@ export class StepExecutor {
     }
 
     return value;
+  }
+
+  /**
+   * 获取嵌套属性值
+   * @param obj - 对象
+   * @param path - 属性路径，如 "apiConfig.apiEndpoint"
+   * @returns 属性值
+   */
+  private getNestedValue(obj: Record<string, unknown>, path: string): unknown {
+    const keys = path.split('.');
+    let current: unknown = obj;
+    
+    for (const key of keys) {
+      if (current === null || current === undefined) {
+        return undefined;
+      }
+      if (typeof current === 'object') {
+        current = (current as Record<string, unknown>)[key];
+      } else {
+        return undefined;
+      }
+    }
+    
+    return current;
   }
 }
 

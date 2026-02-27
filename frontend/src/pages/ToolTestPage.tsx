@@ -193,8 +193,6 @@ export const ToolTestPage: React.FC = () => {
    * 处理文件上传
    */
   const handleFileUpload = useCallback(async (file: File, targetField?: string) => {
-    const properties = inputSchema.properties || {};
-    
     // 确定目标字段
     let contentField = targetField;
     if (!contentField) {

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { createApp } from './app.js';
+import { startAllFeishuWSClients } from './connectors/feishu/index.js';
 
 /**
  * 应用入口
@@ -13,6 +14,8 @@ async function main() {
   try {
     await app.listen({ port, host });
     console.log(`🚀 Server is running on http://${host}:${port}`);
+    
+    await startAllFeishuWSClients();
   } catch (err) {
     app.log.error(err);
     process.exit(1);

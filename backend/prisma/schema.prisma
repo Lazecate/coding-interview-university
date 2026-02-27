@@ -4,85 +4,83 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = "postgresql://postgres:postgres@localhost:5432/utenon"
 }
 
 model Agent {
-  id          String   @id @default(cuid())
-  name        String
-  type        String   // chat, tool, skill
-  description String?
-  config      Json     // Agent 配置（模型、能力等）
-  status      String   @default("active") // active, suspended, terminated
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  conversations Conversation[]
-  sessions      Session[]
-  executions    Execution[]
+  id               String         @id @default(cuid())
+  name             String
+  type             String
+  description      String?
+  config           Json
+  status           String         @default("active")
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  feishuAppId      String?
+  feishuAppSecret  String?
+  feishuBotEnabled Boolean        @default(false)
+  feishuWorkspace  String?
+  conversations    Conversation[]
+  executions       Execution[]
+  sessions         Session[]
 
   @@map("agents")
 }
 
 model Conversation {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   agentId   String
-  agent     Agent    @relation(fields: [agentId], references: [id])
-  title     String?  // 对话标题，从首条消息自动生成
-  status    String   @default("active") // active, archived
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  sessions Session[]
+  title     String?
+  status    String    @default("active")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  agent     Agent     @relation(fields: [agentId], references: [id])
+  sessions  Session[]
 
   @@map("conversations")
 }
 
 model Skill {
-  id          String   @id @default(cuid())
+  id          String      @id @default(cuid())
   name        String
-  version     String   @default("1.0.0")
+  version     String      @default("1.0.0")
   description String?
-  config      Json     // Skill 配置（输入输出schema、workflows等）
-  status      String   @default("active")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
+  config      Json
+  status      String      @default("active")
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
   executions  Execution[]
 
   @@map("skills")
 }
 
 model Tool {
-  id          String   @id @default(cuid())
+  id          String      @id @default(cuid())
   name        String
-  version     String   @default("1.0.0")
+  version     String      @default("1.0.0")
   description String?
-  category    String   // data, compute, integration, system
-  config      Json     // Tool 配置（输入输出schema、执行配置等）
-  code        String?  @db.Text // 执行函数代码（plugin 类型工具）
-  status      String   @default("active")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
+  category    String
+  config      Json
+  status      String      @default("active")
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  code        String?
   executions  Execution[]
 
   @@map("tools")
 }
 
 model Session {
-  id             String   @id @default(cuid())
-  conversationId String
-  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  id             String       @id @default(cuid())
   agentId        String
-  agent          Agent    @relation(fields: [agentId], references: [id])
-  context        Json?    // 会话上下文
-  status         String   @default("active") // active, ended
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  messages    Message[]
-  executions  Execution[]
+  context        Json?
+  status         String       @default("active")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  conversationId String
+  executions     Execution[]
+  messages       Message[]
+  agent          Agent        @relation(fields: [agentId], references: [id])
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
 
   @@map("sessions")
 }
@@ -90,34 +88,33 @@ model Session {
 model Message {
   id        String   @id @default(cuid())
   sessionId String
-  session   Session  @relation(fields: [sessionId], references: [id])
-  role      String   // user, agent, system
-  content   String   @db.Text
-  metadata  Json?    // 消息元数据（tokens、latency等）
+  role      String
+  content   String
+  metadata  Json?
   createdAt DateTime @default(now())
+  session   Session  @relation(fields: [sessionId], references: [id])
 
   @@map("messages")
 }
 
 model Execution {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   agentId   String
-  agent     Agent    @relation(fields: [agentId], references: [id])
   sessionId String?
-  session   Session? @relation(fields: [sessionId], references: [id])
   skillId   String?
-  skill     Skill?   @relation(fields: [skillId], references: [id])
   toolId    String?
-  tool      Tool?    @relation(fields: [toolId], references: [id])
-
-  type      String   // skill, tool, workflow
+  type      String
   input     Json
   output    Json?
-  status    String   @default("pending") // pending, running, completed, failed
-  error     String?  @db.Text
-  duration  Int?     // 执行时长（毫秒）
-  createdAt DateTime @default(now())
+  status    String    @default("pending")
+  error     String?
+  duration  Int?
+  createdAt DateTime  @default(now())
   endedAt   DateTime?
+  agent     Agent     @relation(fields: [agentId], references: [id])
+  session   Session?  @relation(fields: [sessionId], references: [id])
+  skill     Skill?    @relation(fields: [skillId], references: [id])
+  tool      Tool?     @relation(fields: [toolId], references: [id])
 
   @@map("executions")
 }
@@ -125,20 +122,20 @@ model Execution {
 model LLMProvider {
   id                    String   @id @default(cuid())
   name                  String
-  type                  String   // openai, anthropic, ollama, azure, siliconflow, zhipu, custom
+  type                  String
   baseUrl               String
   apiKey                String?
-  models                Json     // 对话模型列表
-  embeddingModels       Json     // 嵌入模型列表
+  models                Json
+  embeddingModels       Json
   defaultModel          String?
   defaultEmbeddingModel String?
   maxTokens             Int      @default(4096)
   temperature           Float    @default(0.7)
   timeout               Int      @default(30000)
-  ollamaConfig          Json?    // Ollama 专用配置
-  providerConfig        Json?    // 其他提供商专用配置
+  ollamaConfig          Json?
+  providerConfig        Json?
   isDefault             Boolean  @default(false)
-  status                String   @default("active") // active, inactive
+  status                String   @default("active")
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 

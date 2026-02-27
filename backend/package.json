@@ -26,6 +26,7 @@
     "@fastify/cors": "^10.1.0",
     "@fastify/multipart": "^9.4.0",
     "@fastify/static": "^9.0.0",
+    "@larksuiteoapi/node-sdk": "^1.59.0",
     "@prisma/adapter-pg": "^7.4.0",
     "chardet": "^2.1.1",
     "cheerio": "^1.2.0",

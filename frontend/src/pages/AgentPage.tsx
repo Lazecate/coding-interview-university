@@ -20,6 +20,7 @@ import {
   Typography,
   Alert,
   Modal,
+  Checkbox,
 } from 'antd';
 import {
   PlusOutlined,
@@ -99,12 +100,13 @@ const AgentPage: React.FC = () => {
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
-  const [originalConfig, setOriginalConfig] = useState<AgentConfig | null>(null);
   const [form] = Form.useForm();
   const [activeTab, setActiveTab] = useState('basic');
   const [selectedProviderId, setSelectedProviderId] = useState<string>('');
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [selectedAgentForApi, setSelectedAgentForApi] = useState<Agent | null>(null);
+  const [feishuBotEnabled, setFeishuBotEnabled] = useState(false);
+  const [hasModelTabChanges, setHasModelTabChanges] = useState(false);
 
   const { data: agents, isLoading } = useQuery({
     queryKey: ['agents'],
@@ -198,6 +200,7 @@ const AgentPage: React.FC = () => {
     setEditingAgent(null);
     const provider = defaultProvider;
     setSelectedProviderId(provider?.id || '');
+    setHasModelTabChanges(false);
     
     form.setFieldsValue({
       name: '',
@@ -230,9 +233,10 @@ const AgentPage: React.FC = () => {
 
   const handleEdit = (agent: Agent) => {
     setEditingAgent(agent);
-    setOriginalConfig(agent.config);
     const providerId = agent.config?.model?.provider || '';
     setSelectedProviderId(providerId);
+    setFeishuBotEnabled(agent.feishuBotEnabled ?? false);
+    setHasModelTabChanges(false);
     
     const baseConfig = agent.isSystem ? ({} as Partial<AgentConfig>) : defaultConfig;
     
@@ -241,6 +245,10 @@ const AgentPage: React.FC = () => {
       description: agent.description,
       type: agent.type,
       status: agent.status,
+      feishuAppId: agent.feishuAppId,
+      feishuAppSecret: agent.feishuAppSecret,
+      feishuBotEnabled: agent.feishuBotEnabled,
+      feishuWorkspace: agent.feishuWorkspace,
       config: {
         ...baseConfig,
         ...agent.config,
@@ -271,12 +279,12 @@ const AgentPage: React.FC = () => {
     
     const provider = activeProviders.find(p => p.id === values.config?.model?.provider) || defaultProvider;
     
-    const modelConfig = {
+    const modelConfig = hasModelTabChanges ? {
       provider: provider?.id || values.config?.model?.provider || '',
       modelId: values.config?.model?.modelId || provider?.defaultModel || provider?.models?.[0] || '',
       temperature: values.config?.model?.temperature ?? provider?.temperature ?? 0.7,
       maxTokens: values.config?.model?.maxTokens ?? provider?.maxTokens ?? 4096,
-    };
+    } : null;
     
     console.log('[AgentPage] Submitting with model config:', modelConfig);
     
@@ -284,10 +292,15 @@ const AgentPage: React.FC = () => {
     const existingConfig = editingAgent?.config as any;
     
     const config = {
-      model: modelConfig,
+      // 合并 model 配置（只有当用户实际修改了 LLM 配置时才更新）
+      model: hasModelTabChanges && modelConfig
+        ? {
+            ...(existingConfig?.model || {}),
+            ...modelConfig,
+          }
+        : existingConfig?.model || defaultConfig.model,
       capabilities: {
         type: values.type,
-        // 智能合并：只更新明确提供的字段
         allowedSkills: values.config?.capabilities?.allowedSkills !== undefined 
           ? values.config.capabilities.allowedSkills 
           : existingConfig?.capabilities?.allowedSkills ?? [],
@@ -295,9 +308,7 @@ const AgentPage: React.FC = () => {
           ? values.config.capabilities.allowedTools 
           : existingConfig?.capabilities?.allowedTools ?? [],
       },
-      // 保留已有 memory 配置
       memory: values.config?.memory ?? existingConfig?.memory ?? defaultConfig.memory,
-      // 保留已有 systemPrompt
       systemPrompt: values.config?.systemPrompt ?? existingConfig?.systemPrompt ?? '',
       ui: {
         ...defaultConfig.ui,
@@ -310,6 +321,10 @@ const AgentPage: React.FC = () => {
       name: values.name,
       description: values.description,
       config,
+      feishuAppId: values.feishuAppId,
+      feishuAppSecret: values.feishuAppSecret,
+      feishuBotEnabled: values.feishuBotEnabled,
+      feishuWorkspace: values.feishuWorkspace,
     };
 
     if (editingAgent) {
@@ -335,6 +350,7 @@ const AgentPage: React.FC = () => {
   const handleProviderChange = (providerId: string) => {
     const provider = activeProviders.find(p => p.id === providerId);
     setSelectedProviderId(providerId);
+    setHasModelTabChanges(true);
     
     if (provider) {
       form.setFieldsValue({
@@ -358,10 +374,6 @@ const AgentPage: React.FC = () => {
   const handleOpenAgent = (agent: Agent) => {
     if (agent.isSystem && agent.subType === 'tool_creator') {
       navigate('/tools/creator');
-      return;
-    }
-    if (agent.isSystem && agent.subType === 'skill_creator') {
-      navigate('/skills/creator');
       return;
     }
     navigate(`/agent/${agent.id}`);
@@ -560,7 +572,7 @@ const AgentPage: React.FC = () => {
               >
                 <Select
                   placeholder="请选择 LLM 服务提供商"
-                  onChange={handleProviderChange}
+                  onChange={() => setHasModelTabChanges(true)}
                 >
                   {activeProviders.map(p => (
                     <Select.Option key={p.id} value={p.id}>
@@ -577,7 +589,7 @@ const AgentPage: React.FC = () => {
                 label="模型"
                 rules={[{ required: true, message: '请选择模型' }]}
               >
-                <Select placeholder="请选择模型" showSearch>
+                <Select placeholder="请选择模型" showSearch onChange={() => setHasModelTabChanges(true)}>
                   {(activeProviders.find(p => p.id === selectedProviderId)?.models || []).map(m => (
                     <Select.Option key={m} value={m}>{m}</Select.Option>
                   ))}
@@ -588,13 +600,13 @@ const AgentPage: React.FC = () => {
                 label="温度"
                 tooltip="控制输出的随机性，0-2 之间"
               >
-                <InputNumber min={0} max={2} step={0.1} style={{ width: '100%' }} />
+                <InputNumber min={0} max={2} step={0.1} style={{ width: '100%' }} onChange={() => setHasModelTabChanges(true)} />
               </Form.Item>
               <Form.Item
                 name={['config', 'model', 'maxTokens']}
                 label="最大 Tokens"
               >
-                <InputNumber min={1} max={128000} style={{ width: '100%' }} />
+                <InputNumber min={1} max={128000} style={{ width: '100%' }} onChange={() => setHasModelTabChanges(true)} />
               </Form.Item>
             </>
           )}
@@ -748,6 +760,48 @@ const AgentPage: React.FC = () => {
             disabled={editingAgent?.isSystem}
           />
         </Form.Item>
+      ),
+    },
+    {
+      key: 'feishu',
+      label: '飞书配置',
+      children: (
+        <Space direction="vertical" style={{ width: '100%' }} size="middle">
+          <Alert
+            type="info"
+            showIcon
+            message="飞书机器人配置"
+            description="使用长连接模式，无需配置公网域名或加密密钥"
+          />
+          <Form.Item
+            name="feishuAppId"
+            label="飞书 App ID"
+            rules={feishuBotEnabled ? [{ required: true, message: '请输入飞书 App ID' }] : []}
+            tooltip="在飞书开放平台 → 应用详情 → 凭证与基础信息 获取"
+          >
+            <Input placeholder="cli_xxxxx" />
+          </Form.Item>
+          <Form.Item
+            name="feishuAppSecret"
+            label="飞书 App Secret"
+            rules={feishuBotEnabled ? [{ required: true, message: '请输入飞书 App Secret' }] : []}
+            tooltip="在飞书开放平台 → 应用详情 → 凭证与基础信息 获取"
+          >
+            <Input.Password placeholder="请输入 App Secret" />
+          </Form.Item>
+          <Form.Item
+            name="feishuWorkspace"
+            label="飞书工作空间"
+            tooltip="飞书工作空间 URL，用于生成文档链接和指定文档保存位置。支持格式：https://xxx.feishu.cn 或 https://xxx.feishu.cn/drive/folder/folderToken"
+          >
+            <Input placeholder="https://yourcompany.feishu.cn" />
+          </Form.Item>
+          <Form.Item name="feishuBotEnabled" valuePropName="checked">
+            <Checkbox checked={feishuBotEnabled} onChange={e => setFeishuBotEnabled(e.target.checked)}>
+              启用飞书机器人
+            </Checkbox>
+          </Form.Item>
+        </Space>
       ),
     },
   ];

@@ -1,4 +1,5 @@
 import { prisma } from '../config/database.js';
+import { restartFeishuWSClient, stopFeishuWSClient } from '../connectors/feishu/index.js';
 import type {
   AgentType,
   AgentStatus,
@@ -30,6 +31,9 @@ export class AgentService {
         description: data.description,
         config: data.config as any,
         status: 'created',
+        feishuAppId: data.feishuAppId,
+        feishuAppSecret: data.feishuAppSecret,
+        feishuBotEnabled: data.feishuBotEnabled,
       },
     });
   }
@@ -244,6 +248,10 @@ export class AgentService {
     if (data.type !== undefined) updateData.type = data.type;
     if (data.description !== undefined) updateData.description = data.description;
     if (data.status !== undefined) updateData.status = data.status;
+    if (data.feishuAppId !== undefined) updateData.feishuAppId = data.feishuAppId;
+    if (data.feishuAppSecret !== undefined) updateData.feishuAppSecret = data.feishuAppSecret;
+    if (data.feishuBotEnabled !== undefined) updateData.feishuBotEnabled = data.feishuBotEnabled;
+    if (data.feishuWorkspace !== undefined) updateData.feishuWorkspace = data.feishuWorkspace;
     
     // 合并 config 而不是直接覆盖
     if (data.config !== undefined) {
@@ -279,10 +287,25 @@ export class AgentService {
       }
     }
 
-    return prisma.agent.update({
+    const updated = await prisma.agent.update({
       where: { id },
       data: updateData,
     });
+
+    const hasFeishuConfig = data.feishuAppId && data.feishuAppSecret;
+    const shouldEnableFeishu = data.feishuBotEnabled && hasFeishuConfig;
+    
+    if (shouldEnableFeishu) {
+      try {
+        await restartFeishuWSClient(id);
+      } catch (error) {
+        console.error(`[AgentService] Failed to restart Feishu WS client for agent ${id}:`, error);
+      }
+    } else if (data.feishuBotEnabled === false) {
+      await stopFeishuWSClient(id);
+    }
+
+    return updated;
   }
 
   /**

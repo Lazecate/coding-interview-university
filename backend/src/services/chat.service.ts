@@ -8,6 +8,7 @@ import { toolRegistry } from '../executors/tool.registry.js';
 import { toolService } from './tool.service.js';
 import { skillService } from './skill.service.js';
 import { skillExecutor } from '../executors/skill/skill.executor.js';
+import { setAgentContext, clearAgentContext } from '../connectors/feishu/context.js';
 import type { ChatRequest, ChatResponse, AgentConfig } from '../models/agent.types.js';
 import type { ToolDefinition, ToolCall } from '../llm/types.js';
 import type { ExecutionEvent } from '../models/skill.types.js';
@@ -83,6 +84,8 @@ export class ChatService {
     const config = agent.config as unknown as AgentConfig;
     console.log('[ChatService] Agent config:', JSON.stringify(config, null, 2));
 
+    setAgentContext(agentId, { ...config, ...agent } as Record<string, unknown>);
+
     let session;
     if (request.sessionId) {
       session = await sessionService.getById(request.sessionId);
@@ -105,6 +108,10 @@ export class ChatService {
     const messages = await this.buildMessages(session.id, session.conversationId, config, request.message, request.files);
     console.log('[ChatService] Built messages:', messages.length);
 
+    // 获取工具定义
+    const toolDefinitions = await this.getToolDefinitions(agentId);
+    console.log('[ChatService] Tool definitions count:', toolDefinitions.length);
+
     console.log('[ChatService] Calling LLM provider:', config.model.provider, 'model:', config.model.modelId);
     
     try {
@@ -113,6 +120,7 @@ export class ChatService {
         messages,
         temperature: config.model.temperature,
         maxTokens: config.model.maxTokens,
+        tools: toolDefinitions.length > 0 ? toolDefinitions : undefined,
       });
 
       console.log('[ChatService] LLM response:', response.content?.substring(0, 100));
@@ -137,6 +145,8 @@ export class ChatService {
     } catch (error) {
       console.error('[ChatService] LLM error:', error);
       throw error;
+    } finally {
+      clearAgentContext();
     }
   }
 
@@ -162,6 +172,8 @@ export class ChatService {
     const config = agent.config as unknown as AgentConfig;
     console.log('[ChatService] Agent config:', JSON.stringify(config, null, 2));
     console.log('[ChatService] Memory config:', JSON.stringify(config.memory, null, 2));
+
+    setAgentContext(agentId, { ...config, ...agent } as Record<string, unknown>);
 
     let session;
     if (request.sessionId) {
@@ -260,7 +272,8 @@ export class ChatService {
               if (directResult) {
                 console.log(`[ChatService] Round ${toolRound}: Found returnDirect result, returning directly`);
                 
-                const directContent = directResult.result;
+                // 清理直接返回结果，移除换行符和其他可能导致 Ollama SDK 报错的字符
+                const directContent = this.cleanMessageContent(directResult.result);
                 
                 const agentMessage = await messageService.create({
                   sessionId: session.id,
@@ -281,6 +294,11 @@ export class ChatService {
               }
 
               for (const toolResult of toolResults) {
+                console.log(`[ChatService] Tool result for ${toolResult.toolCallId}: ${toolResult.result.substring(0, 200)}`);
+                
+                // 清理工具结果，移除换行符和其他可能导致 Ollama SDK 报错的字符
+                const cleanedToolResult = this.cleanMessageContent(toolResult.result);
+                
                 messages.push({
                   role: 'assistant',
                   content: '',
@@ -289,7 +307,7 @@ export class ChatService {
 
                 messages.push({
                   role: 'user',
-                  content: toolResult.result,
+                  content: cleanedToolResult,
                   toolCallId: toolResult.toolCallId,
                 });
               }
@@ -297,6 +315,7 @@ export class ChatService {
               shouldContinue = true;
             } else {
               console.log(`[ChatService] Round ${toolRound}: No tool calls, final response`);
+              console.log(`[ChatService] fullContent: "${fullContent.substring(0, 200)}"`);
               shouldContinue = false;
               
               const agentMessage = await messageService.create({
@@ -356,6 +375,8 @@ export class ChatService {
     } catch (error) {
       console.error('[ChatService] Stream error:', error);
       throw error;
+    } finally {
+      clearAgentContext();
     }
   }
 
@@ -383,7 +404,7 @@ export class ChatService {
     if (config.systemPrompt) {
       messages.push({
         role: 'system',
-        content: config.systemPrompt,
+        content: this.cleanMessageContent(config.systemPrompt),
       });
     }
 
@@ -394,22 +415,12 @@ export class ChatService {
       if (validFiles.length === 0) {
         console.error('[ChatService] No valid files with paths found');
       } else {
-        const fileInfo = validFiles.map(f => `- 文件名: ${f.name}, 路径: ${f.path}`).join('\n');
+        const fileInfo = validFiles.map(f => `- 文件名: ${f.name}, 路径: ${f.path}`).join(' ');
+        const fileContext = `用户已上传以下文件，你可以通过文件路径访问这些文件： ${fileInfo} 当需要处理文件时，请使用以下工具： - document_parser: 用于读取和解析文件内容（支持 PDF、Word、Excel、TXT、CSV、JSON 等格式） - file_info: 用于获取文件的基本信息（大小、类型、修改时间等） - pdf_parser: 专门用于解析 PDF 文件 使用示例： { "name": "document_parser", "arguments": { "filePath": "文件路径", "parseContent": true } }`;
+        
         messages.push({
           role: 'system',
-          content: `用户已上传以下文件，你可以通过文件路径访问这些文件：
-${fileInfo}
-
-当需要处理文件时，请使用以下工具：
-- document_parser: 用于读取和解析文件内容（支持 PDF、Word、Excel、TXT、CSV、JSON 等格式）
-- file_info: 用于获取文件的基本信息（大小、类型、修改时间等）
-- pdf_parser: 专门用于解析 PDF 文件
-
-使用示例：
-{
-  "name": "document_parser",
-  "arguments": { "filePath": "文件路径", "parseContent": true }
-}`,
+          content: this.cleanMessageContent(fileContext),
         });
         console.log('[ChatService] Added file context for', validFiles.length, 'files');
       }
@@ -430,9 +441,12 @@ ${fileInfo}
 
       for (const msg of history) {
         if (msg.role === 'user' || msg.role === 'agent') {
+          // 清理消息内容，移除换行符和其他可能导致 Ollama SDK 报错的字符
+          const cleanedContent = this.cleanMessageContent(msg.content);
+          
           messages.push({
             role: msg.role === 'agent' ? 'assistant' : msg.role,
-            content: msg.content,
+            content: cleanedContent,
           });
         }
       }
@@ -442,10 +456,34 @@ ${fileInfo}
 
     messages.push({
       role: 'user',
-      content: currentMessage,
+      content: this.cleanMessageContent(currentMessage),
     });
 
     return messages;
+  }
+
+  /**
+   * 清理消息内容
+   * 移除换行符和其他可能导致 Ollama SDK 报错的字符
+   */
+  private cleanMessageContent(content: string): string {
+    if (!content) return '';
+    
+    let cleaned = content;
+    
+    // 将换行符替换为空格
+    cleaned = cleaned.replace(/\n/g, ' ');
+    
+    // 将制表符替换为空格
+    cleaned = cleaned.replace(/\t/g, ' ');
+    
+    // 将多个空格替换为单个空格
+    cleaned = cleaned.replace(/[ \t]+/g, ' ');
+    
+    // 移除开头和结尾的空格
+    cleaned = cleaned.trim();
+    
+    return cleaned;
   }
 
   /**

@@ -438,10 +438,6 @@ export const AgentViewPage: React.FC = () => {
       navigate('/tools/creator', { replace: true });
       return null;
     }
-    if (agent.subType === 'skill_creator') {
-      navigate('/skills/creator', { replace: true });
-      return null;
-    }
   }
 
   const adapter = agent.config?.ui?.adapter || 'chatbox';

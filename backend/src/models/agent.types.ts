@@ -14,7 +14,7 @@ export type AgentStatus = 'created' | 'active' | 'suspended' | 'terminated';
 /**
  * 系统 Agent 类型
  */
-export type SystemAgentType = 'tool_creator' | 'skill_creator';
+export type SystemAgentType = 'tool_creator';
 
 /**
  * Agent 模型配置
@@ -76,6 +76,9 @@ export interface CreateAgentRequest {
   type: AgentType;
   description?: string;
   config: AgentConfig;
+  feishuAppId?: string;
+  feishuAppSecret?: string;
+  feishuBotEnabled?: boolean;
 }
 
 /**
@@ -87,6 +90,10 @@ export interface UpdateAgentRequest {
   description?: string;
   config?: Partial<AgentConfig>;
   status?: AgentStatus;
+  feishuAppId?: string;
+  feishuAppSecret?: string;
+  feishuBotEnabled?: boolean;
+  feishuWorkspace?: string;
 }
 
 /**

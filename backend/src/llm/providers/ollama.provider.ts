@@ -49,14 +49,43 @@ export class OllamaProvider extends BaseProvider {
           role: m.role as 'system' | 'user' | 'assistant',
           content: m.content,
         })),
-        tools: params.tools?.map(t => ({
-          type: 'function',
-          function: {
-            name: t.function.name,
-            description: t.function.description,
-            parameters: t.function.parameters,
-          },
-        })),
+        tools: params.tools?.map(t => {
+          // 清理工具定义中的特殊字符
+          const cleanString = (str: string) => {
+            if (!str) return str;
+            return str
+              .replace(/\n/g, ' ')
+              .replace(/\t/g, ' ')
+              .replace(/[ \t]+/g, ' ')
+              .replace(/\\(?![{}\\])/g, '')
+              .trim();
+          };
+          
+          // 清理 JSON Schema 中的字符串值
+          const cleanObject = (obj: any): any => {
+            if (typeof obj === 'string') {
+              return cleanString(obj);
+            } else if (Array.isArray(obj)) {
+              return obj.map(cleanObject);
+            } else if (typeof obj === 'object' && obj !== null) {
+              const cleaned: any = {};
+              for (const key in obj) {
+                cleaned[key] = cleanObject(obj[key]);
+              }
+              return cleaned;
+            }
+            return obj;
+          };
+          
+          return {
+            type: 'function',
+            function: {
+              name: cleanString(t.function.name),
+              description: cleanString(t.function.description),
+              parameters: cleanObject(t.function.parameters),
+            },
+          };
+        }),
         options: {
           temperature: params.temperature,
           num_ctx: numCtx || optionsNumCtx,
@@ -65,16 +94,23 @@ export class OllamaProvider extends BaseProvider {
         stream: false,
       });
 
-      const toolCalls = response.message.tool_calls?.map((tc: any, idx: number) => ({
-        id: tc.id || `call_${idx}`,
-        type: 'function' as const,
-        function: {
-          name: tc.function?.name || '',
-          arguments: typeof tc.function?.arguments === 'string' 
-            ? tc.function.arguments 
-            : JSON.stringify(tc.function?.arguments || {}),
-        },
-      }));
+      const toolCalls = response.message.tool_calls?.map((tc: any, idx: number) => {
+        let argumentsStr = typeof tc.function?.arguments === 'string' 
+          ? tc.function.arguments 
+          : JSON.stringify(tc.function?.arguments || {});
+        
+        // 清理工具调用参数中的换行符和其他可能导致 JSON 解析错误的字符
+        argumentsStr = argumentsStr.replace(/\n/g, ' ').replace(/\t/g, ' ').replace(/[ \t]+/g, ' ').trim();
+        
+        return {
+          id: tc.id || `call_${idx}`,
+          type: 'function' as const,
+          function: {
+            name: tc.function?.name || '',
+            arguments: argumentsStr,
+          },
+        };
+      });
 
       if (toolCalls && toolCalls.length > 0) {
         console.log('[OllamaProvider] Tool calls:', toolCalls.map(t => t.function.name));
@@ -113,26 +149,78 @@ export class OllamaProvider extends BaseProvider {
     });
 
     try {
-      const stream = await this.client.chat({
-        model: params.model,
-        messages: params.messages.map((m) => ({
+      // 清理所有消息和工具定义
+      const cleanedMessages = params.messages.map((m) => {
+        // 清理消息内容
+        const cleanedContent = m.content.replace(/\n/g, ' ').replace(/\t/g, ' ').replace(/[ \t]+/g, ' ').trim();
+        
+        return {
           role: m.role as 'system' | 'user' | 'assistant',
-          content: m.content,
-          tool_calls: m.toolCalls?.map(tc => ({
-            function: {
-              name: tc.function.name,
-              arguments: JSON.parse(tc.function.arguments),
-            },
-          })),
-        })),
-        tools: params.tools?.map(t => ({
+          content: cleanedContent,
+          tool_calls: m.toolCalls?.map(tc => {
+            // 清理工具调用参数
+            let argumentsStr = tc.function.arguments;
+            argumentsStr = argumentsStr.replace(/\n/g, ' ').replace(/\t/g, ' ').replace(/[ \t]+/g, ' ').trim();
+            
+            return {
+              function: {
+                name: tc.function.name,
+                arguments: JSON.parse(argumentsStr),
+              },
+            };
+          }),
+        };
+      });
+
+      const cleanedTools = params.tools?.map(t => {
+        // 清理工具定义中的特殊字符
+        const cleanString = (str: string) => {
+          if (!str) return str;
+          return str
+            .replace(/\n/g, ' ')
+            .replace(/\t/g, ' ')
+            .replace(/[ \t]+/g, ' ')
+            .replace(/\\(?![{}\\])/g, '')
+            .trim();
+        };
+        
+        // 清理 JSON Schema 中的字符串值
+        const cleanObject = (obj: any): any => {
+          if (typeof obj === 'string') {
+            return cleanString(obj);
+          } else if (Array.isArray(obj)) {
+            return obj.map(cleanObject);
+          } else if (typeof obj === 'object' && obj !== null) {
+            const cleaned: any = {};
+            for (const key in obj) {
+              cleaned[key] = cleanObject(obj[key]);
+            }
+            return cleaned;
+          }
+          return obj;
+        };
+        
+        return {
           type: 'function',
           function: {
-            name: t.function.name,
-            description: t.function.description,
-            parameters: t.function.parameters,
+            name: cleanString(t.function.name),
+            description: cleanString(t.function.description),
+            parameters: cleanObject(t.function.parameters),
           },
-        })),
+        };
+      });
+
+      console.log('[OllamaProvider] Sending request with cleaned data');
+      
+      // 调试：输出清理后的工具定义（仅前 500 字符）
+      if (cleanedTools && cleanedTools.length > 0) {
+        console.log('[OllamaProvider] Cleaned tools sample:', JSON.stringify(cleanedTools[0]).slice(0, 500));
+      }
+      
+      const stream = await this.client.chat({
+        model: params.model,
+        messages: cleanedMessages,
+        tools: cleanedTools,
         options: {
           temperature: params.temperature,
           num_ctx: numCtx || optionsNumCtx,

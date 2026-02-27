@@ -54,13 +54,18 @@ export interface Agent {
   name: string;
   description?: string;
   type: AgentType;
-  subType?: 'tool_creator' | 'skill_creator';
+  subType?: 'tool_creator';
   config: AgentConfig;
   status: AgentStatus;
   isSystem?: boolean;
   editable?: AgentEditable;
   createdAt: Date;
   updatedAt: Date;
+  // 飞书配置
+  feishuAppId?: string;
+  feishuAppSecret?: string;
+  feishuBotEnabled?: boolean;
+  feishuWorkspace?: string;
 }
 
 export interface CreateAgentInput {
@@ -68,6 +73,10 @@ export interface CreateAgentInput {
   type: AgentType;
   description?: string;
   config: AgentConfig;
+  feishuAppId?: string;
+  feishuAppSecret?: string;
+  feishuBotEnabled?: boolean;
+  feishuWorkspace?: string;
 }
 
 export interface UpdateAgentInput {
@@ -76,4 +85,8 @@ export interface UpdateAgentInput {
   description?: string;
   config?: Partial<AgentConfig>;
   status?: AgentStatus;
+  feishuAppId?: string;
+  feishuAppSecret?: string;
+  feishuBotEnabled?: boolean;
+  feishuWorkspace?: string;
 }

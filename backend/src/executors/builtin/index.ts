@@ -9,6 +9,7 @@ import { fileInfo } from './file_info.js';
 import { pdfParser } from './pdf_parser.js';
 import { httpRequest } from './http_request.js';
 import { webScraper } from './web_scraper.js';
+import { feishuSendMessage, feishuSendCard, feishuCreateDocument, feishuReadDocument } from './feishu/index.js';
 
 /**
  * 内置工具定义
@@ -460,6 +461,186 @@ const builtinTools: Array<{ definition: ToolDefinition; func: any }> = [
       },
     },
     func: webScraper,
+  },
+  {
+    definition: {
+      id: 'feishu-send-message',
+      name: 'Feishu Send Message',
+      version: '1.0.0',
+      description: 'Send a text message to a Feishu user or chat',
+      category: 'integration',
+      tags: ['feishu', 'message', 'notification'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          receiver: {
+            type: 'string',
+            description: 'Receiver Open ID or Chat ID',
+          },
+          receiverType: {
+            type: 'string',
+            enum: ['user', 'chat'],
+            description: 'Receiver type: user or chat',
+            default: 'user',
+          },
+          content: {
+            type: 'string',
+            description: 'Message content to send',
+          },
+        },
+        required: ['receiver', 'content'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          messageId: { type: 'string' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'feishu-send-message',
+        timeout: 30,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: feishuSendMessage,
+  },
+  {
+    definition: {
+      id: 'feishu-send-card',
+      name: 'Feishu Send Card',
+      version: '1.0.0',
+      description: 'Send an interactive card message to Feishu',
+      category: 'integration',
+      tags: ['feishu', 'card', 'interactive'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          receiver: {
+            type: 'string',
+            description: 'Receiver Open ID or Chat ID',
+          },
+          receiverType: {
+            type: 'string',
+            enum: ['user', 'chat'],
+            description: 'Receiver type',
+            default: 'user',
+          },
+          cardContent: {
+            type: 'object',
+            description: 'Card message content in Feishu card format',
+          },
+        },
+        required: ['receiver', 'cardContent'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          messageId: { type: 'string' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'feishu-send-card',
+        timeout: 30,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: feishuSendCard,
+  },
+  {
+    definition: {
+      id: 'feishu-create-document',
+      name: 'Feishu Create Document',
+      version: '1.0.0',
+      description: 'Create a new Feishu cloud document',
+      category: 'integration',
+      tags: ['feishu', 'document', 'docx'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: {
+            type: 'string',
+            description: 'Document title',
+          },
+          content: {
+            type: 'string',
+            description: 'Document content (Markdown supported)',
+          },
+        },
+        required: ['title', 'content'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          documentUrl: { type: 'string' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'feishu-create-document',
+        timeout: 30,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: feishuCreateDocument,
+  },
+  {
+    definition: {
+      id: 'feishu-read-document',
+      name: '飞书读取文档',
+      version: '1.0.0',
+      description: '读取飞书云文档的内容。可以传入文档URL或文档token',
+      category: 'integration',
+      tags: ['feishu', 'document', 'docx', 'read'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          documentUrlOrToken: {
+            type: 'string',
+            description: '飞书文档URL或文档token，如 https://lokatour.feishu.cn/docx/FOoMddhdhob07SxK2ahcctmXnBf',
+          },
+        },
+        required: ['documentUrlOrToken'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          content: { type: 'string' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'feishu-read-document',
+        timeout: 30,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: feishuReadDocument,
   },
 ];
 

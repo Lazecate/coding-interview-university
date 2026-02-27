@@ -9,6 +9,7 @@ import { llmProviderRoutes } from './api/routes/llm-provider.js';
 import { conversationRoutes } from './api/routes/conversation.js';
 import { fileRoutes } from './api/routes/file.js';
 import { toolCreatorRoutes } from './api/routes/tool-creator.js';
+import { feishuRoutes } from './api/routes/feishu.js';
 import { registerBuiltinTools } from './executors/builtin/index.js';
 import { toolRegistry } from './executors/tool.registry.js';
 import path from 'path';
@@ -60,6 +61,7 @@ export async function createApp() {
   await app.register(conversationRoutes);
   await app.register(fileRoutes);
   await app.register(toolCreatorRoutes);
+  await app.register(feishuRoutes);
 
   registerBuiltinTools();
   await toolRegistry.loadAllActive();

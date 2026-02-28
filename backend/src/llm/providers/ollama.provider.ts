@@ -57,7 +57,6 @@ export class OllamaProvider extends BaseProvider {
               .replace(/\n/g, ' ')
               .replace(/\t/g, ' ')
               .replace(/[ \t]+/g, ' ')
-              .replace(/\\(?![{}\\])/g, '')
               .trim();
           };
           
@@ -180,7 +179,6 @@ export class OllamaProvider extends BaseProvider {
             .replace(/\n/g, ' ')
             .replace(/\t/g, ' ')
             .replace(/[ \t]+/g, ' ')
-            .replace(/\\(?![{}\\])/g, '')
             .trim();
         };
         
@@ -211,6 +209,15 @@ export class OllamaProvider extends BaseProvider {
       });
 
       console.log('[OllamaProvider] Sending request with cleaned data');
+      
+      // 调试：输出数据大小
+      const messagesSize = JSON.stringify(cleanedMessages).length;
+      const toolsSize = cleanedTools ? JSON.stringify(cleanedTools).length : 0;
+      console.log('[OllamaProvider] Data size:', {
+        messagesSize: `${(messagesSize / 1024).toFixed(2)} KB`,
+        toolsSize: `${(toolsSize / 1024).toFixed(2)} KB`,
+        totalSize: `${((messagesSize + toolsSize) / 1024).toFixed(2)} KB`,
+      });
       
       // 调试：输出清理后的工具定义（仅前 500 字符）
       if (cleanedTools && cleanedTools.length > 0) {

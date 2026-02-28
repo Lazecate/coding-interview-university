@@ -1200,7 +1200,335 @@ print("===END_JSON_OUTPUT===")
 
 ---
 
-## 十二、版本历史
+## 十二、任务队列系统
+
+### 12.1 任务队列架构 ✅ 已实现
+
+```
+┌─────────────┐     ┌─────────────┐     ┌─────────────┐
+│   Client    │────▶│   API       │────▶│   Redis     │
+│  (飞书/API) │     │  (Fastify)  │     │   Queue     │
+└─────────────┘     └─────────────┘     └──────┬──────┘
+                                               │
+                    ┌─────────────┐             │
+                    │   Worker    │◀────────────┘
+                    │  (独立进程)  │
+                    └──────┬──────┘
+                           │
+                    ┌──────▼──────┐
+                    │  ChatService│
+                    │  (LLM调用)  │
+                    └─────────────┘
+```
+
+### 12.2 关键特性 ✅ 已实现
+
+| 特性 | 说明 |
+|------|------|
+| 多 Agent 并行 | 每个 Worker 独立处理任务，支持多 Agent 同时工作 |
+| 任务持久化 | 数据库 + Redis 双重存储，任务不丢失 |
+| 任务优先级 | 支持紧急、高、正常、低四个优先级 |
+| 自动重试 | 失败任务自动重试，指数退避 |
+| 任务状态追踪 | 完整的任务生命周期状态管理 |
+| 故障隔离 | Worker 崩溃不影响 API 服务 |
+
+### 12.3 任务 API 端点 ✅ 已实现
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | /api/agents/:id/chat/async | 提交异步对话任务 |
+| GET | /api/tasks/:taskId | 查询任务状态 |
+| GET | /api/agents/:id/tasks/stats | 获取 Agent 任务统计 |
+
+### 12.4 异步对话 API ✅ 已实现
+
+**提交任务：**
+
+```bash
+POST /api/agents/:id/chat/async
+Content-Type: application/json
+
+{
+  "message": "用户消息内容",
+  "sessionId": "会话 ID（可选）",
+  "files": [
+    { "name": "文件名", "path": "文件路径" }
+  ],
+  "priority": 5  // 0=紧急, 1=高, 5=正常, 10=低
+}
+```
+
+**响应：**
+
+```json
+{
+  "taskId": "uuid",
+  "dbTaskId": "uuid",
+  "status": "pending",
+  "message": "Task submitted successfully"
+}
+```
+
+### 12.5 任务状态查询 ✅ 已实现
+
+```bash
+GET /api/tasks/:taskId
+```
+
+**响应：**
+
+```json
+{
+  "id": "数据库任务 ID",
+  "taskId": "BullMQ 任务 ID",
+  "taskType": "chat",
+  "agentId": "agent-id",
+  "status": "completed",
+  "message": "用户消息",
+  "priority": 5,
+  "retryCount": 0,
+  "error": null,
+  "result": {
+    "sessionId": "会话 ID",
+    "messageId": "消息 ID",
+    "content": "Agent 回复内容"
+  },
+  "duration": 2500,
+  "createdAt": "2024-01-01T00:00:00.000Z",
+  "startedAt": "2024-01-01T00:00:01.000Z",
+  "completedAt": "2024-01-01T00:00:03.500Z"
+}
+```
+
+**任务状态说明：**
+
+| 状态 | 说明 |
+|------|------|
+| pending | 任务已提交，等待处理 |
+| waiting | 任务在队列中等待 |
+| active | 任务正在执行 |
+| completed | 任务执行成功 |
+| failed | 任务执行失败 |
+| cancelled | 任务已取消 |
+| delayed | 任务延迟执行 |
+
+### 12.6 Agent 任务统计 ✅ 已实现
+
+```bash
+GET /api/agents/:id/tasks/stats
+```
+
+**响应：**
+
+```json
+{
+  "pending": 2,
+  "active": 1,
+  "completed": 10,
+  "failed": 0
+}
+```
+
+### 12.7 使用场景 ✅ 已实现
+
+**场景 1：飞书群聊消息处理**
+
+```typescript
+// 飞书接收到消息
+const { taskId } = await fetch('/api/agents/xxx/chat/async', {
+  method: 'POST',
+  body: {
+    message: message.content,
+    chatId: message.chatId,
+    priority: 5
+  }
+});
+
+// 轮询任务状态
+const task = await fetch(`/api/tasks/${taskId}`);
+if (task.status === 'completed') {
+  await sendToFeishu(task.result.content);
+}
+```
+
+**场景 2：多 Agent 并行处理**
+
+```typescript
+// 同时向不同 Agent 提交任务
+const tasks = await Promise.all([
+  fetch('/api/agents/agent-a/chat/async', { body: { message: '任务A' } }),
+  fetch('/api/agents/agent-b/chat/async', { body: { message: '任务B' } }),
+  fetch('/api/agents/agent-c/chat/async', { body: { message: '任务C' } }),
+]);
+// 三个任务会并行执行，互不阻塞
+```
+
+**场景 3：高优先级任务**
+
+```typescript
+await fetch('/api/agents/xxx/chat/async', {
+  body: {
+    message: '紧急问题',
+    priority: 0  // 紧急优先级
+  }
+});
+```
+
+### 12.8 核心代码文件
+
+| 文件 | 说明 |
+|------|------|
+| [queue/types.ts](../backend/src/queue/types.ts) | 任务类型定义 |
+| [queue/config.ts](../backend/src/queue/config.ts) | 队列配置 |
+| [queue/index.ts](../backend/src/queue/index.ts) | 队列初始化 |
+| [queue/task.queue.ts](../backend/src/queue/task.queue.ts) | 任务提交接口 |
+| [worker/base.handler.ts](../backend/src/worker/base.handler.ts) | 处理器基类 |
+| [worker/chat.handler.ts](../backend/src/worker/chat.handler.ts) | 聊天处理器 |
+| [worker/feishu.handler.ts](../backend/src/worker/feishu.handler.ts) | 飞书消息处理器 |
+| [worker/index.ts](../backend/src/worker/index.ts) | Worker 入口 |
+
+---
+
+## 十三、飞书集成
+
+### 13.1 飞书连接器架构 ✅ 已实现
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                      飞书集成架构                                │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                 │
+│   飞书用户                                                      │
+│       │                                                         │
+│       ▼                                                         │
+│   ┌─────────────┐     ┌─────────────┐     ┌─────────────┐      │
+│   │ 飞书服务器  │────▶│  WebSocket  │────▶│  任务队列   │      │
+│   │             │     │  ws-client  │     │  (BullMQ)   │      │
+│   └─────────────┘     └─────────────┘     └──────┬──────┘      │
+│                                                  │              │
+│                           ┌──────────────────────┘              │
+│                           ▼                                     │
+│   ┌─────────────┐     ┌─────────────┐     ┌─────────────┐      │
+│   │ 飞书客户端  │◀────│  Worker     │────▶│  LLM服务    │      │
+│   │  (SDK)      │     │  feishu     │     │  (Ollama)   │      │
+│   └─────────────┘     │  .handler   │     └─────────────┘      │
+│                       └─────────────┘                          │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### 13.2 核心功能 ✅ 已实现
+
+| 功能 | 说明 |
+|------|------|
+| **WebSocket 连接** | 实时接收飞书群聊和私聊消息 |
+| **消息去重** | 自动过滤飞书重复推送的消息 |
+| **文档链接提取** | 自动识别并读取飞书文档内容 |
+| **流式回复** | 支持长文本分片预览 |
+| **云文档生成** | 超过500字符自动生成飞书文档 |
+| **卡片消息** | 使用飞书交互式卡片展示回复 |
+| **多 Agent 支持** | 不同群可绑定不同 Agent |
+
+### 13.3 飞书消息处理流程 ✅ 已实现
+
+```
+用户发送消息
+    │
+    ▼
+WebSocket 接收
+    │
+    ▼
+消息解析（提取文本、文档链接）
+    │
+    ▼
+提交任务到队列
+    │
+    ▼
+Worker 异步处理
+    │
+    ├──▶ LLM 生成回复
+    │
+    ├──▶ 超过500字符？
+    │       ├── 是 → 生成飞书云文档
+    │       └── 否 → 直接发送文本
+    │
+    └──▶ 发送卡片消息到飞书
+```
+
+### 13.4 飞书配置 ✅ 已实现
+
+**Agent 飞书配置字段：**
+
+| 字段 | 说明 | 示例 |
+|------|------|------|
+| `feishuAppId` | 飞书应用 ID | `cli_xxx` |
+| `feishuAppSecret` | 飞书应用密钥 | `xxx` |
+| `feishuVerificationToken` | 验证 Token | `xxx` |
+| `feishuEncryptKey` | 加密密钥（可选） | `xxx` |
+| `feishuWorkspace` | 飞书工作区域名 | `https://xxx.feishu.cn` |
+| `feishuFolderToken` | 文档默认文件夹 Token | `Jx4Gf6yOGlermvdxIYTcmiBjnlb` |
+
+### 13.5 消息类型支持 ✅ 已实现
+
+| 消息类型 | 支持状态 | 说明 |
+|----------|----------|------|
+| 文本消息 | ✅ | 普通文字消息 |
+| 富文本消息 | ✅ | 包含格式的消息 |
+| 卡片消息 | ✅ | 交互式卡片 |
+| 文档链接 | ✅ | 自动提取文档内容 |
+| 图片消息 | ⏳ | 待实现 |
+| 文件消息 | ⏳ | 待实现 |
+
+### 13.6 使用场景 ✅ 已实现
+
+**场景 1：群聊智能助手**
+
+```
+用户 @Agent: 总结一下今天的会议记录
+    │
+    ▼
+Agent 读取群里的飞书文档
+    │
+    ▼
+生成摘要并发送卡片消息
+```
+
+**场景 2：私聊问答**
+
+```
+用户私聊 Agent: 帮我写一份项目计划
+    │
+    ▼
+Agent 生成完整回复（>500字符）
+    │
+    ▼
+自动创建飞书云文档
+    │
+    ▼
+发送文档链接卡片
+```
+
+**场景 3：多群并行处理**
+
+```
+群A ──▶ Agent A ──┐
+                  ├──▶ 任务队列 ──▶ Worker ──▶ 并行处理
+群B ──▶ Agent B ──┘
+```
+
+### 13.7 核心代码文件
+
+| 文件 | 说明 |
+|------|------|
+| [connectors/feishu/ws-client.ts](../backend/src/connectors/feishu/ws-client.ts) | WebSocket 客户端 |
+| [connectors/feishu/client.ts](../backend/src/connectors/feishu/client.ts) | 飞书 API 客户端 |
+| [connectors/feishu/bridge.ts](../backend/src/connectors/feishu/bridge.ts) | 消息桥梁 |
+| [connectors/feishu/types.ts](../backend/src/connectors/feishu/types.ts) | 类型定义 |
+| [worker/feishu.handler.ts](../backend/src/worker/feishu.handler.ts) | 飞书消息处理器 |
+
+---
+
+## 十四、版本历史
 
 | 版本 | 日期 | 更新内容 |
 |------|------|----------|
@@ -1208,7 +1536,7 @@ print("===END_JSON_OUTPUT===")
 
 ---
 
-## 十三、相关文档
+## 十四、相关文档
 
 - [项目启动说明](./project_startup.md)
 - [Agent 集群架构设计](./agent_cluster_architecture.md)

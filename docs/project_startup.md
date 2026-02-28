@@ -11,6 +11,7 @@
 - **工具系统**：内置 9 种工具，支持 Python/Plugin 扩展
 - **技能编排**：Workflow 可视化编辑，支持多步骤任务编排
 - **对话系统**：支持流式输出、文件上传、多轮对话
+- **任务队列**：支持异步任务处理，多 Agent 并行执行
 
 ### 技术栈概览
 
@@ -223,6 +224,10 @@ docker-compose exec app npx prisma db push
 | 运行环境 | NODE_ENV | development | development/production |
 | 数据库连接 | DATABASE_URL | - | PostgreSQL 连接字符串 |
 | Redis 连接 | REDIS_URL | - | Redis 连接字符串 |
+| Redis 主机 | REDIS_HOST | localhost | Redis 主机地址 |
+| Redis 端口 | REDIS_PORT | 6379 | Redis 端口 |
+| 启用 Worker | ENABLE_WORKER | true | 是否启动任务处理器 |
+| Worker 并发数 | WORKER_CONCURRENCY | 1 | Worker 并发处理任务数 |
 | Ollama 地址 | OLLAMA_BASE_URL | http://localhost:11434 | Ollama 服务地址 |
 
 ### 5.2 前端配置项
@@ -305,6 +310,54 @@ npx prisma migrate reset
 
 # 打开 Prisma Studio
 npx prisma studio
+```
+
+### 6.4 Worker 启动与管理
+
+**启动方式：**
+
+```bash
+# 方式一：与 API 一起启动（开发环境推荐）
+npm run dev                          # 默认启动（Worker 自动启动）
+ENABLE_WORKER=false npm run dev      # 禁用 Worker，只启动 API
+WORKER_CONCURRENCY=2 npm run dev     # 设置 Worker 并发数
+
+# 方式二：独立启动 Worker
+npm run worker:dev                   # 开发环境（热重载）
+npm run worker:start                 # 生产环境
+```
+
+**任务查询命令：**
+
+```bash
+# 查询指定任务状态
+curl http://localhost:3000/api/tasks/<taskId>
+
+# 查询 Agent 任务统计
+curl http://localhost:3000/api/agents/<agentId>/tasks/stats
+```
+
+**脚本查询队列状态：**
+
+```bash
+# 查看所有任务状态
+cd backend && npx tsx scripts/check-all-tasks.ts
+
+# 查看最近完成的飞书消息任务
+cd backend && npx tsx scripts/check-completed-feishu.ts
+
+# 清理积压任务
+cd backend && npx tsx scripts/cleanup-tasks.ts
+```
+
+**Redis 队列查询：**
+
+```bash
+redis-cli
+LLEN bull:tasks:wait      # 查看等待队列任务数
+LLEN bull:tasks:active    # 查看活跃任务数
+LLEN bull:tasks:completed # 查看已完成任务数
+LLEN bull:tasks:failed    # 查看失败任务数
 ```
 
 ---
@@ -426,13 +479,17 @@ Utenon/
 │   │   ├── executors/         # 工具执行器
 │   │   │   ├── builtin/       # 内置工具实现
 │   │   │   └── skill/         # Skill 执行器
+│   │   ├── queue/             # 任务队列模块
+│   │   ├── worker/            # Worker 任务处理器
+│   │   ├── connectors/        # 外部连接器（飞书等）
 │   │   ├── models/            # 类型定义
-│   │   └── config/            # 配置文件
+│   │   ├── config/            # 配置文件
+│   │   └── utils/             # 工具函数
 │   ├── prisma/
 │   │   └── schema.prisma      # 数据库模型
 │   ├── scripts/               # 脚本工具
 │   │   ├── python/            # Python 脚本
-│   │   └── javascript/        # JavaScript 脚本
+│   │   └── worker.ts          # Worker 启动脚本
 │   ├── docker-compose.yml     # Docker 编排
 │   ├── Dockerfile             # Docker 镜像
 │   └── package.json
@@ -454,6 +511,7 @@ Utenon/
 │
 └── docs/                       # 文档目录
     ├── agent_cluster_architecture.md
+    ├── project_features.md    # 功能说明文档
     ├── tech_stack.md
     └── project_startup.md     # 本文档
 ```

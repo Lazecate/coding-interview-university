@@ -3,6 +3,7 @@ import type { FeishuBotConfig } from './types.js';
 import { chatService } from '../../services/chat.service.js';
 import { prisma } from '../../config/database.js';
 import { feishuMessageBridge } from './bridge.js';
+import { addFeishuMessageTask } from '../../queue/task.queue.js';
 
 /**
  * 将 Markdown 标题转换为飞书卡片标题组件
@@ -315,12 +316,12 @@ export async function startFeishuWSClient(agentId: string, config: FeishuBotConf
       if (textContent.trim() === '/new') {
         // 删除缓存的 session ID
         chatSessions.delete(chatId);
-        
+
         // 创建新的 session 和 conversation，清空上下文窗口的消息历史
         const newSession = await chatService.chat(agentId, {
           message: '开启新对话',
         });
-        
+
         await httpClient.im.v1.message.create({
           params: {
             receive_id_type: receiveIdType,
@@ -331,214 +332,43 @@ export async function startFeishuWSClient(agentId: string, config: FeishuBotConf
               content: buildInteractiveCard('已开启新对话，之前的历史记录已清除。', '✅ 新对话'),
           },
         });
-        
+
         // 缓存新的 session ID
         chatSessions.set(chatId, newSession.sessionId);
-        
+
         console.log(`[FeishuWS] Started new conversation for chat ${chatId}, new session: ${newSession.sessionId}`);
         return;
       }
 
       // 获取当前 session（如果没有则为空，后续 chatStream 会自动创建）
-      let currentSessionId = chatSessions.get(chatId);
+      const currentSessionId = chatSessions.get(chatId);
 
-      const DOC_THRESHOLD = 500;
-      let fullResponse = '';
-      let notifiedDocCreation = false;
-      let sentPreviewText = false;
+      // 提交任务到队列，由 Worker 异步处理
+      console.log(`[FeishuWS] Submitting message task to queue for agent ${agentId}, chat ${chatId}`);
 
       try {
-        let chunkCount = 0;
-        let lastChunkTime = Date.now();
-        
-        for await (const chunk of chatService.chatStream(agentId, {
+        const { jobId, dbTaskId } = await addFeishuMessageTask({
+          agentId,
           message: finalMessage,
+          chatId,
+          receiveId,
+          receiveIdType,
+          senderOpenId,
+          userName,
+          feishuConfig: config,
           sessionId: currentSessionId,
-        })) {
-          chunkCount++;
-          lastChunkTime = Date.now();
-          
-          // 保存 sessionId 以便后续使用（只保存首次创建的）
-          if (chunk.sessionId && !currentSessionId) {
-            currentSessionId = chunk.sessionId;
-            chatSessions.set(chatId, currentSessionId);
-            console.log(`[FeishuWS] Saved session ${currentSessionId} for chat ${chatId}`);
-          }
-          if (chunk.delta) {
-            fullResponse += chunk.delta;
+        }, {
+          priority: 5, // 正常优先级
+        });
 
-            if (!notifiedDocCreation && fullResponse.length > DOC_THRESHOLD) {
-              notifiedDocCreation = true;
-              
-              const previewText = fullResponse.substring(0, DOC_THRESHOLD);
-              await httpClient.im.v1.message.create({
-                params: {
-                  receive_id_type: receiveIdType,
-                },
-                data: {
-                  receive_id: receiveId,
-                  msg_type: 'interactive',
-                  content: buildInteractiveCard(previewText),
-                },
-              });
-              sentPreviewText = true;
+        console.log(`[FeishuWS] Task submitted successfully, jobId: ${jobId}, dbTaskId: ${dbTaskId}`);
 
-              await httpClient.im.v1.message.create({
-                params: {
-                  receive_id_type: receiveIdType,
-                },
-                data: {
-                  receive_id: receiveId,
-                  msg_type: 'interactive',
-                  content: buildInteractiveCard('回复内容较长，正在生成飞书文档...', '生成文档中', 'orange'),
-                },
-              });
-            }
-          }
-        }
+        // 更新本地 session 缓存（Worker 处理完成后会更新）
+        // 这里不等待结果，立即返回
+      } catch (taskError) {
+        console.error(`[FeishuWS] Failed to submit task:`, taskError);
 
-        console.log(`[FeishuWS] Stream collection complete. Total chunks: ${chunkCount}, Full response length: ${fullResponse.length}`);
-        
-        // 打印 fullResponse 的前 500 个字符用于调试
-        console.log(`[FeishuWS] Full response preview:`, fullResponse.substring(0, 500));
-        
-        // 检查 fullResponse 中是否包含了飞书上下文信息
-        if (fullResponse.includes('[飞书消息 |') || fullResponse.includes('【飞书文档内容】')) {
-          console.warn('[FeishuWS] WARNING: fullResponse contains Feishu context or document content that should not be in the document!');
-        }
-        
-        if (notifiedDocCreation) {
-            console.log(`[FeishuWS] Creating Feishu document for long response, length: ${fullResponse.length}`);
-            
-          // 检查 fullResponse 是否为空
-          if (!fullResponse || fullResponse.trim().length === 0) {
-            console.error('[FeishuWS] ERROR: fullResponse is empty! Cannot create document with empty content.');
-            return;
-          }
-          
-          // 重新获取最新的 agent 配置（包括 workspace 设置）
-          const latestAgent = await prisma.agent.findUnique({
-            where: { id: agentId },
-          });
-          
-          if (!latestAgent) {
-            console.error(`[FeishuWS] Agent ${agentId} not found`);
-            return;
-          }
-          
-          // 解析最新的 workspace 配置
-          const workspace = (latestAgent as any).feishuWorkspace || 'https://feishu.cn';
-          const { domain: latestDomain, folderToken } = parseWorkspace(workspace);
-          
-          // 使用最新配置创建文档
-          const latestConfig = {
-            ...config,
-            domain: latestDomain,
-            folderToken,
-          };
-          
-          // 从内容中提取标题（取第一行或前50个字符）
-          let docTitle = 'Agent 回复';
-          const firstLine = fullResponse.split('\n')[0]?.trim();
-          
-          if (firstLine && firstLine.length > 0) {
-            docTitle = firstLine.length > 50 ? firstLine.substring(0, 50) + '...' : firstLine;
-          }
-          
-          const docResult = await feishuMessageBridge.createDocument(
-            agentId,
-            latestConfig,
-            docTitle,
-            fullResponse
-          );
-
-          console.log(`[FeishuWS] Document creation result:`, {
-            success: docResult.success,
-            documentToken: docResult.documentToken,
-            error: docResult.error
-          });
-
-          if (docResult.success && docResult.documentToken) {
-            const domain = latestDomain || 'https://feishu.cn';
-            // 确保 domain 不以 / 结尾，避免重复的 /
-            const cleanDomain = domain.endsWith('/') ? domain.slice(0, -1) : domain;
-            const docUrl = `${cleanDomain}/docx/${docResult.documentToken}`;
-            
-            // 构建文档卡片
-            const docCard = {
-              config: {
-                wide_screen_mode: true,
-              },
-              header: {
-                template: 'green',
-                title: {
-                  tag: 'plain_text',
-                  content: '📄 文档已生成',
-                },
-              },
-              elements: [
-                {
-                  tag: 'markdown',
-                  content: `完整回复已生成飞书文档，点击查看：\n\n[${docTitle}](${docUrl})`,
-                },
-              ],
-            };
-            
-            await httpClient.im.v1.message.create({
-              params: {
-                receive_id_type: receiveIdType,
-              },
-              data: {
-                receive_id: receiveId,
-                msg_type: 'interactive',
-                content: JSON.stringify(docCard),
-              },
-            });
-            console.log(`[FeishuWS] Sent document link to ${receiveId}`);
-          } else {
-            console.error('[FeishuWS] Failed to create document:', docResult.error);
-            const remainingText = fullResponse.substring(DOC_THRESHOLD);
-            if (remainingText.length > 0) {
-              await httpClient.im.v1.message.create({
-                params: {
-                  receive_id_type: receiveIdType,
-                },
-                data: {
-                  receive_id: receiveId,
-                  msg_type: 'interactive',
-                  content: buildInteractiveCard(remainingText),
-                },
-              });
-            }
-          }
-        } else {
-          await httpClient.im.v1.message.create({
-            params: {
-              receive_id_type: receiveIdType,
-            },
-            data: {
-              receive_id: receiveId,
-              msg_type: 'interactive',
-              content: buildInteractiveCard(fullResponse),
-            },
-          });
-        }
-      } catch (e: any) {
-        console.error('[FeishuWS] Error during streaming:', e.response?.data || e.message);
-        
-        // 判断错误类型，提供友好的错误提示
-        let errorMessage = '分析出错，请稍后重试。';
-        
-        // 检查是否是超时错误
-        if (e.code === 'UND_ERR_HEADERS_TIMEOUT' || 
-            e.message?.includes('Headers Timeout Error') ||
-            e.message?.includes('fetch failed')) {
-          errorMessage = '⏱️ Utenon 响应超时，请稍后重试。\n\n💡 建议：\n- 简化问题，分步骤提问\n- 稍后再试';
-        } else if (e.message) {
-          errorMessage = `分析出错，请稍后重试。\n\n**错误信息：**\n\`\`\`\n${e.message}\n\`\`\``;
-        }
-        
-        // 发送错误提示给用户
+        // 任务提交失败，发送错误提示
         try {
           await httpClient.im.v1.message.create({
             params: {
@@ -547,31 +377,15 @@ export async function startFeishuWSClient(agentId: string, config: FeishuBotConf
             data: {
               receive_id: receiveId,
               msg_type: 'interactive',
-              content: buildInteractiveCard(errorMessage, '❌ 错误', 'red'),
+              content: buildInteractiveCard('消息提交失败，请稍后重试。', '❌ 错误', 'red'),
             },
           });
         } catch (sendError) {
           console.error('[FeishuWS] Failed to send error message:', sendError);
         }
-        
-        // 如果有部分响应，也发送给用户
-        if (fullResponse.length > 0 && !sentPreviewText) {
-          try {
-            await httpClient.im.v1.message.create({
-              params: {
-                receive_id_type: receiveIdType,
-              },
-              data: {
-                receive_id: receiveId,
-                msg_type: 'interactive',
-                content: buildInteractiveCard('**部分回复：**\n\n' + fullResponse, '⚠️ 部分回复', 'yellow'),
-              },
-            });
-          } catch (sendError) {
-            console.error('[FeishuWS] Failed to send partial response:', sendError);
-          }
-        }
       }
+
+      return; // 立即返回，不阻塞
     } catch (error) {
       console.error('[FeishuWS] Error handling message:', error);
     }

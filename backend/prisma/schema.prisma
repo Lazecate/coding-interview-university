@@ -22,6 +22,7 @@ model Agent {
   conversations    Conversation[]
   executions       Execution[]
   sessions         Session[]
+  tasks            Task[]
 
   @@map("agents")
 }
@@ -79,6 +80,7 @@ model Session {
   conversationId String
   executions     Execution[]
   messages       Message[]
+  tasks          Task[]
   agent          Agent        @relation(fields: [agentId], references: [id])
   conversation   Conversation @relation(fields: [conversationId], references: [id])
 
@@ -103,6 +105,7 @@ model Execution {
   sessionId String?
   skillId   String?
   toolId    String?
+  taskId    String?
   type      String
   input     Json
   output    Json?
@@ -115,8 +118,38 @@ model Execution {
   session   Session?  @relation(fields: [sessionId], references: [id])
   skill     Skill?    @relation(fields: [skillId], references: [id])
   tool      Tool?     @relation(fields: [toolId], references: [id])
+  task      Task?     @relation(fields: [taskId], references: [id])
 
   @@map("executions")
+}
+
+model Task {
+  id          String    @id @default(cuid())
+  taskId      String    @unique
+  taskType    String
+  agentId     String
+  sessionId   String?
+  chatId      String?
+  userId      String?
+  message     String
+  files       Json?
+  priority    Int       @default(0)
+  status      String    @default("pending")
+  retryCount  Int       @default(0)
+  error       String?
+  result      Json?
+  duration    Int?
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+  agent       Agent     @relation(fields: [agentId], references: [id])
+  session     Session?  @relation(fields: [sessionId], references: [id])
+  executions  Execution[]
+
+  @@index([agentId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("tasks")
 }
 
 model LLMProvider {

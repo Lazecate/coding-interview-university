@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { agentService } from '../../services/agent.service.js';
 import { chatService } from '../../services/chat.service.js';
+import { addChatTask, getTaskStatus, getAgentTaskStats, TASK_PRIORITY } from '../../queue/task.queue.js';
 import type { CreateAgentRequest, UpdateAgentRequest, ChatRequest } from '../../models/agent.types.js';
 
 /**
@@ -117,6 +118,73 @@ export async function agentRoutes(app: FastifyInstance) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       reply.raw.write(`data: ${JSON.stringify({ error: message })}\n\n`);
       reply.raw.end();
+    }
+  });
+
+  /**
+   * Agent 异步对话（通过任务队列）
+   * 返回任务 ID，客户端可轮询任务状态
+   */
+  app.post('/api/agents/:id/chat/async', async (request, reply) => {
+    const params = request.params as { id: string };
+    const body = request.body as ChatRequest & { priority?: number };
+
+    try {
+      const result = await addChatTask(
+        {
+          agentId: params.id,
+          sessionId: body.sessionId,
+          message: body.message,
+          files: body.files?.map((f) => ({
+            fileKey: f.path,
+            fileName: f.name,
+          })),
+        },
+        { priority: body.priority ?? TASK_PRIORITY.NORMAL }
+      );
+
+      return reply.code(202).send({
+        taskId: result.jobId,
+        dbTaskId: result.dbTaskId,
+        status: 'pending',
+        message: 'Task submitted successfully',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  /**
+   * 获取任务状态
+   */
+  app.get('/api/tasks/:taskId', async (request, reply) => {
+    const params = request.params as { taskId: string };
+
+    try {
+      const status = await getTaskStatus(params.taskId);
+      if (!status.dbTask) {
+        return reply.code(404).send({ error: 'Task not found' });
+      }
+      return reply.send(status.dbTask);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      return reply.code(400).send({ error: message });
+    }
+  });
+
+  /**
+   * 获取 Agent 任务统计
+   */
+  app.get('/api/agents/:id/tasks/stats', async (request, reply) => {
+    const params = request.params as { id: string };
+
+    try {
+      const stats = await getAgentTaskStats(params.id);
+      return reply.send(stats);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      return reply.code(400).send({ error: message });
     }
   });
 }

@@ -8,6 +8,8 @@ import {
   ZHIPU_EMBEDDING_MODELS,
   SILICONFLOW_MODELS,
   SILICONFLOW_EMBEDDING_MODELS,
+  BAILIAN_MODELS,
+  BAILIAN_EMBEDDING_MODELS,
 } from './models.config.js';
 
 /**
@@ -73,6 +75,18 @@ export function getSiliconFlowConfig(): ProviderConfig {
 }
 
 /**
+ * 阿里云百炼 Provider 配置
+ */
+export function getBailianConfig(): ProviderConfig {
+  return {
+    apiKey: getEnv('BAILIAN_API_KEY'),
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    chatModels: BAILIAN_MODELS,
+    embeddingModels: BAILIAN_EMBEDDING_MODELS,
+  };
+}
+
+/**
  * 所有 Provider 配置
  */
 export function getAllProviderConfigs(): Record<string, ProviderConfig> {
@@ -82,6 +96,7 @@ export function getAllProviderConfigs(): Record<string, ProviderConfig> {
     ollama: getOllamaConfig(),
     zhipu: getZhipuConfig(),
     siliconflow: getSiliconFlowConfig(),
+    bailian: getBailianConfig(),
   };
 }
 

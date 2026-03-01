@@ -49,7 +49,7 @@ interface OllamaConfig {
 interface LLMProvider {
   id: string;
   name: string;
-  type: 'openai' | 'anthropic' | 'ollama' | 'azure' | 'siliconflow' | 'zhipu' | 'custom';
+  type: 'openai' | 'anthropic' | 'ollama' | 'azure' | 'siliconflow' | 'zhipu' | 'bailian' | 'custom';
   apiKey?: string;
   baseUrl: string;
   models: string[];
@@ -139,6 +139,20 @@ const PROVIDER_CONFIGS: Record<string, { baseUrl: string; timeout: number; model
     ],
     embeddingModels: [
       { id: 'embedding-3', name: 'embedding-3', dimensions: 2048 },
+    ],
+  },
+  bailian: {
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    timeout: 60000,
+    models: [
+      'qwen-max',
+      'qwen-plus',
+      'qwen-turbo',
+      'qwen-coder-plus',
+    ],
+    embeddingModels: [
+      { id: 'text-embedding-v3', name: 'text-embedding-v3', dimensions: 1024 },
+      { id: 'text-embedding-v2', name: 'text-embedding-v2', dimensions: 1536 },
     ],
   },
   custom: {
@@ -283,12 +297,62 @@ const SettingsPage: React.FC = () => {
       const models = data.data?.map((m: { id: string }) => m.id) || [];
       const chatModels = models.filter((id: string) => !id.includes('embedding'));
       const embedModels = models.filter((id: string) => id.includes('embedding'));
-      
+
       form.setFieldsValue({ models: chatModels });
       setOllamaEmbeddingModels(embedModels);
       message.success(`获取到 ${chatModels.length} 个对话模型，${embedModels.length} 个嵌入模型`);
     } catch {
       message.error('获取模型列表失败，请检查 API Key');
+    } finally {
+      setFetchModelsLoading(false);
+    }
+  }, [form]);
+
+  const fetchBailianModels = useCallback(async (apiKey: string) => {
+    if (!apiKey) {
+      message.warning('请先输入 API Key');
+      return;
+    }
+    setFetchModelsLoading(true);
+    try {
+      const response = await fetch('https://dashscope.aliyuncs.com/compatible-mode/v1/models', {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      // 百炼返回格式: { object: "list", data: [{ id, object, created, owned_by }] }
+      const allModels = data.data || [];
+
+      // 根据模型名称过滤分类
+      const chatModels = allModels
+        .filter((m: { id: string }) => {
+          const id = m.id.toLowerCase();
+          return !id.includes('embedding') && !id.includes('embed') && !id.includes('text-embedding');
+        })
+        .map((m: { id: string }) => m.id);
+
+      // 百炼的 /v1/models API 可能不返回嵌入模型，使用默认的嵌入模型列表
+      const defaultEmbedModels = ['text-embedding-v3', 'text-embedding-v2'];
+      const apiEmbedModels = allModels
+        .filter((m: { id: string }) => {
+          const id = m.id.toLowerCase();
+          return id.includes('embedding') || id.includes('embed') || id.includes('text-embedding');
+        })
+        .map((m: { id: string }) => m.id);
+
+      // 合并 API 返回的嵌入模型和默认嵌入模型
+      const embedModels = [...new Set([...apiEmbedModels, ...defaultEmbedModels])];
+
+      form.setFieldsValue({ models: chatModels, embeddingModels: embedModels });
+      message.success(`获取到 ${chatModels.length} 个对话模型，${embedModels.length} 个嵌入模型`);
+    } catch (err) {
+      console.error('Bailian API error:', err);
+      message.error('获取模型列表失败，请检查 API Key 或网络连接');
     } finally {
       setFetchModelsLoading(false);
     }
@@ -435,6 +499,7 @@ const SettingsPage: React.FC = () => {
           azure: 'cyan',
           siliconflow: 'purple',
           zhipu: 'magenta',
+          bailian: 'red',
           custom: 'default',
         };
         const typeLabels: Record<string, string> = {
@@ -444,6 +509,7 @@ const SettingsPage: React.FC = () => {
           azure: 'Azure',
           siliconflow: '硅基流动',
           zhipu: '智谱',
+          bailian: '阿里云百炼',
           custom: '自定义',
         };
         return <Tag color={typeColors[type]}>{typeLabels[type] || type}</Tag>;
@@ -557,6 +623,7 @@ const SettingsPage: React.FC = () => {
               <Select.Option value="anthropic">Anthropic</Select.Option>
               <Select.Option value="siliconflow">硅基流动 (SiliconFlow)</Select.Option>
               <Select.Option value="zhipu">智谱 (Zhipu)</Select.Option>
+              <Select.Option value="bailian">阿里云百炼 (Bailian)</Select.Option>
               <Select.Option value="ollama">Ollama (本地)</Select.Option>
               <Select.Option value="azure">Azure OpenAI</Select.Option>
               <Select.Option value="custom">自定义</Select.Option>
@@ -669,7 +736,31 @@ const SettingsPage: React.FC = () => {
                   />
                 );
               }
-              
+
+              if (type === 'bailian' && apiKey) {
+                return (
+                  <Alert
+                    type="info"
+                    showIcon
+                    message="阿里云百炼模型"
+                    description={
+                      <Space>
+                        <Text>从阿里云百炼获取模型列表</Text>
+                        <Button
+                          size="small"
+                          icon={<SyncOutlined spin={fetchModelsLoading} />}
+                          onClick={() => fetchBailianModels(apiKey)}
+                          loading={fetchModelsLoading}
+                        >
+                          获取模型
+                        </Button>
+                      </Space>
+                    }
+                    style={{ marginBottom: 16 }}
+                  />
+                );
+              }
+
               return null;
             }}
           </Form.Item>
@@ -709,25 +800,50 @@ const SettingsPage: React.FC = () => {
           />
           <Form.Item
             noStyle
-            shouldUpdate={(prev, curr) => prev.type !== curr.type || prev.baseUrl !== curr.baseUrl}
+            shouldUpdate={(prev, curr) => prev.type !== curr.type || prev.baseUrl !== curr.baseUrl || prev.apiKey !== curr.apiKey}
           >
             {({ getFieldValue }) => {
               const type = getFieldValue('type');
               const baseUrl = getFieldValue('baseUrl');
-              return type === 'ollama' && baseUrl ? (
-                <Form.Item label="从 Ollama 获取嵌入模型">
-                  <Button
-                    icon={<SyncOutlined spin={fetchEmbeddingLoading} />}
-                    onClick={() => fetchOllamaEmbeddingModels(baseUrl)}
-                    loading={fetchEmbeddingLoading}
-                  >
-                    获取嵌入模型
-                  </Button>
-                  <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                    将自动识别包含 embed/nomic-embed/bge 的模型
-                  </Text>
-                </Form.Item>
-              ) : null;
+              const apiKey = getFieldValue('apiKey');
+
+              if (type === 'ollama' && baseUrl) {
+                return (
+                  <Form.Item label="从 Ollama 获取嵌入模型">
+                    <Button
+                      icon={<SyncOutlined spin={fetchEmbeddingLoading} />}
+                      onClick={() => fetchOllamaEmbeddingModels(baseUrl)}
+                      loading={fetchEmbeddingLoading}
+                    >
+                      获取嵌入模型
+                    </Button>
+                    <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                      将自动识别包含 embed/nomic-embed/bge 的模型
+                    </Text>
+                  </Form.Item>
+                );
+              }
+
+              if ((type === 'siliconflow' || type === 'bailian' || type === 'zhipu') && apiKey) {
+                const providerName = type === 'siliconflow' ? '硅基流动' : type === 'bailian' ? '阿里云百炼' : '智谱';
+                const fetchFunc = type === 'siliconflow' ? fetchSiliconFlowModels : type === 'bailian' ? fetchBailianModels : fetchZhipuModels;
+                return (
+                  <Form.Item label={`从 ${providerName} 获取嵌入模型`}>
+                    <Button
+                      icon={<SyncOutlined spin={fetchModelsLoading} />}
+                      onClick={() => fetchFunc(apiKey)}
+                      loading={fetchModelsLoading}
+                    >
+                      获取嵌入模型
+                    </Button>
+                    <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                      将自动识别包含 embedding/embed/text-embedding 的模型
+                    </Text>
+                  </Form.Item>
+                );
+              }
+
+              return null;
             }}
           </Form.Item>
           <Form.Item name="embeddingModels" label="可用嵌入模型">

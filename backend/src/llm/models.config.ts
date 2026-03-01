@@ -144,3 +144,53 @@ export const SILICONFLOW_EMBEDDING_MODELS: ModelInfo[] = [
     dimensions: 1024,
   },
 ];
+
+/**
+ * 阿里云百炼可用模型列表
+ */
+export const BAILIAN_MODELS: ModelInfo[] = [
+  {
+    id: 'qwen-max',
+    name: '通义千问 Max',
+    type: 'chat',
+    maxTokens: 32768,
+    supportsThinking: true,
+  },
+  {
+    id: 'qwen-plus',
+    name: '通义千问 Plus',
+    type: 'chat',
+    maxTokens: 131072,
+    supportsThinking: true,
+  },
+  {
+    id: 'qwen-turbo',
+    name: '通义千问 Turbo',
+    type: 'chat',
+    maxTokens: 131072,
+  },
+  {
+    id: 'qwen-coder-plus',
+    name: '通义千问 Coder Plus',
+    type: 'chat',
+    maxTokens: 131072,
+  },
+];
+
+/**
+ * 阿里云百炼 Embedding 模型列表
+ */
+export const BAILIAN_EMBEDDING_MODELS: ModelInfo[] = [
+  {
+    id: 'text-embedding-v3',
+    name: 'Text Embedding V3',
+    type: 'embedding',
+    dimensions: 1024,
+  },
+  {
+    id: 'text-embedding-v2',
+    name: 'Text Embedding V2',
+    type: 'embedding',
+    dimensions: 1536,
+  },
+];

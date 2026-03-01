@@ -4,6 +4,7 @@ import { AnthropicProvider } from './providers/anthropic.provider.js';
 import { OllamaProvider } from './providers/ollama.provider.js';
 import { ZhipuProvider } from './providers/zhipu.provider.js';
 import { SiliconFlowProvider } from './providers/siliconflow.provider.js';
+import { BailianProvider } from './providers/bailian.provider.js';
 import { prisma } from '../config/database.js';
 
 interface ProviderWrapper {
@@ -113,6 +114,13 @@ export class LLMService {
 
       case 'siliconflow':
         provider = new SiliconFlowProvider({
+          ...config,
+          apiKey: dbProvider.apiKey || '',
+        });
+        break;
+
+      case 'bailian':
+        provider = new BailianProvider({
           ...config,
           apiKey: dbProvider.apiKey || '',
         });

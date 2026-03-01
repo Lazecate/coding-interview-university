@@ -293,17 +293,18 @@ export class ChatService {
                 return;
               }
 
+              // 先添加一次 assistant 消息（包含所有 toolCalls），避免重复添加
+              messages.push({
+                role: 'assistant',
+                content: '',
+                toolCalls: toolCalls,
+              });
+
               for (const toolResult of toolResults) {
                 console.log(`[ChatService] Tool result for ${toolResult.toolCallId}: ${toolResult.result.substring(0, 200)}`);
-                
+
                 // 清理工具结果，移除换行符和其他可能导致 Ollama SDK 报错的字符
                 const cleanedToolResult = this.cleanMessageContent(toolResult.result);
-                
-                messages.push({
-                  role: 'assistant',
-                  content: '',
-                  toolCalls: toolCalls,
-                });
 
                 messages.push({
                   role: 'user',

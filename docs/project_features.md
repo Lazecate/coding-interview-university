@@ -527,6 +527,7 @@ Step 顺序执行
 | PDF Parser | `pdf_parser` |
 | HTTP Request | `http_request` |
 | Web Scraper | `web_scraper` |
+| Text to Image | `text_to_image` |
 
 ---
 
@@ -556,6 +557,7 @@ Step 顺序执行
 | 系统 | system | 日期时间、系统操作 |
 | 网络 | network | HTTP 请求、网页抓取 |
 | 文件 | file | 文件解析、信息读取 |
+| AI | ai | AI 生成、图像/视频生成 |
 
 ### 5.3 Tool 执行类型 ✅ 已实现
 
@@ -578,6 +580,7 @@ Step 顺序执行
 | **PDF Parser** | file | PDF 文件解析，提取文本内容 |
 | **HTTP Request** | network | 发送 HTTP 请求（GET、POST、PUT、DELETE） |
 | **Web Scraper** | network | 网页抓取，提取标题、正文、链接 |
+| **Text to Image** | ai | 文生图/视频，支持多模型（万相、千问、Z-Image） |
 
 **工具详细说明：**
 
@@ -686,6 +689,50 @@ Step 顺序执行
   "links": ["https://example.com/page1", ...]
 }
 ```
+
+#### Text to Image
+```typescript
+// 输入
+{
+  "prompt": "一只可爱的猫咪",
+  "model": "qwen-image-plus",  // 可选: auto/wan2.6-t2i/qwen-image-plus/qwen-image-max/qwen-image-plus-2026-01-09/z-image-turbo/wan2.6-t2v/wan2.6-i2v/wan2.6-i2v-flash
+  "quality": "high",  // 可选: fast/standard/high/ultra
+  "size": "1024*1024",  // 可选: 1024*1024/1280*720/720*1280
+  "seed": 42,  // 可选，随机种子
+  "negative_prompt": "模糊,低质量"  // 可选，负面提示词
+}
+
+// 输出
+{
+  "success": true,
+  "data": {
+    "images": ["https://dashscope-result-xxx.png"],
+    "model": "qwen-image-plus",
+    "modelId": "qwen-image-plus",
+    "quality": "high",
+    "description": "千问图像Plus - 高质量图像生成",
+    "prompt": "一只可爱的猫咪",
+    "size": "1024*1024",
+    "requestId": "xxx"
+  }
+}
+```
+
+**支持的模型：**
+
+| 模型 | 类型 | 说明 | 调用方式 |
+|------|------|------|----------|
+| `wan2.6-t2i` | 文生图 | 万相2.6文生图 - 通用场景 | 异步 |
+| `qwen-image-plus` | 文生图 | 千问图像Plus - 高质量，擅长复杂文本 | 异步 |
+| `qwen-image-max` | 文生图 | 千问图像Max - 最高质量 | 同步 |
+| `qwen-image-plus-2026-01-09` | 文生图 | 千问图像Plus 2026-01-09版本 | 同步 |
+| `z-image-turbo` | 文生图 | Z-Image Turbo - 快速生成 | 同步 |
+| `wan2.6-t2v` | 文生视频 | 万相2.6文生视频 | 异步 |
+| `wan2.6-i2v` | 图生视频 | 万相2.6图生视频 | 异步 |
+| `wan2.6-i2v-flash` | 图生视频 | 万相2.6图生视频Flash - 快速 | 异步 |
+
+**配置要求：**
+- 需要配置 `BAILIAN_API_KEY` 环境变量（阿里云百炼 API Key）
 
 ### 5.5 工具创建助手 ✅ 已实现
 

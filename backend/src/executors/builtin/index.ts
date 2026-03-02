@@ -10,6 +10,7 @@ import { pdfParser } from './pdf_parser.js';
 import { httpRequest } from './http_request.js';
 import { webScraper } from './web_scraper.js';
 import { feishuSendMessage, feishuSendCard, feishuCreateDocument, feishuReadDocument } from './feishu/index.js';
+import { textToImage } from './text_to_image.js';
 
 /**
  * 内置工具定义
@@ -641,6 +642,88 @@ const builtinTools: Array<{ definition: ToolDefinition; func: any }> = [
       },
     },
     func: feishuReadDocument,
+  },
+  {
+    definition: {
+      id: 'text_to_image',
+      name: 'Text to Image',
+      version: '1.1.0',
+      description: '根据文本描述生成图像，支持万相(Wanx)系列多模型选择：turbo快速、plus高质量、max最高质量',
+      category: 'integration',
+      tags: ['image', 'ai', 'generation', 'wanx', 'z-image'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          prompt: {
+            type: 'string',
+            description: '图像生成提示词，描述你想要的图像内容',
+          },
+          model: {
+            type: 'string',
+            enum: ['auto', 'wan2.6-t2i', 'qwen-image-max', 'qwen-image-plus-2026-01-09', 'z-image-turbo', 'wan2.6-t2v', 'wan2.6-i2v', 'wan2.6-i2v-flash'],
+            default: 'auto',
+            description: '选择模型：auto自动选择，wan2.6-t2i万相文生图(通用)，qwen-image-max千问图像Max(最高质量)，qwen-image-plus-2026-01-09千问图像Plus特定版本，z-image-turbo快速生成，wan2.6-t2v文生视频，wan2.6-i2v图生视频，wan2.6-i2v-flash快速图生视频',
+          },
+          quality: {
+            type: 'string',
+            enum: ['fast', 'standard', 'high', 'ultra'],
+            description: '质量偏好：fast快速(使用z-image-turbo)，standard标准(使用wan2.6-t2i)，high高质量(使用qwen-image-max)，ultra最高质量(使用qwen-image-max)。配合auto模型使用',
+          },
+          size: {
+            type: 'string',
+            enum: ['1024*1024', '1280*720', '720*1280', '1920*1080', '1080*1920'],
+            default: '1024*1024',
+            description: '生成图像的尺寸',
+          },
+          negative_prompt: {
+            type: 'string',
+            description: '负面提示词，描述你不希望在图像中出现的内容（可选）',
+          },
+          seed: {
+            type: 'number',
+            description: '随机种子，用于复现结果（可选）',
+          },
+          n: {
+            type: 'number',
+            default: 1,
+            description: '生成图像数量（目前仅支持1张）',
+          },
+        },
+        required: ['prompt'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          data: {
+            type: 'object',
+            properties: {
+              images: { type: 'array', items: { type: 'string' } },
+              model: { type: 'string' },
+              modelId: { type: 'string' },
+              quality: { type: 'string' },
+              description: { type: 'string' },
+              prompt: { type: 'string' },
+              size: { type: 'string' },
+              taskId: { type: 'string' },
+              requestId: { type: 'string' },
+            },
+          },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'text_to_image',
+        timeout: 120,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: ['BAILIAN_API_KEY'],
+      },
+    },
+    func: textToImage,
   },
 ];
 

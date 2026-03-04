@@ -402,10 +402,441 @@ FEISHU_APP_SECRET=
 
 ---
 
-## 十三、注意事项
+## 十三、飞书交互式卡片消息
 
-1. **飞书 API 限制**：注意接口调用频率限制
-2. **消息大小**：飞书消息内容最大 5000 字符
-3. **卡片消息**：复杂交互建议使用卡片消息
-4. **错误重试**：设计 API 调用失败的重试机制
-5. **日志追踪**：记录完整消息流转日志便于排查
+### 13.1 卡片消息概述
+
+飞书交互式卡片（Interactive Card）是一种富媒体消息格式，支持：
+
+| 特性 | 说明 |
+|------|------|
+| **富文本展示** | 支持 Markdown、标题、分割线等 |
+| **交互按钮** | 支持跳转链接、触发回调等 |
+| **主题颜色** | blue/green/red/orange 等多种主题 |
+| **宽屏模式** | 适配桌面端宽屏显示 |
+
+### 13.2 卡片消息结构
+
+```typescript
+interface FeishuInteractiveCard {
+  config: {
+    wide_screen_mode: boolean;  // 宽屏模式
+  };
+  header?: {
+    template: string;           // 主题颜色：blue/green/red/orange等
+    title: {
+      tag: 'plain_text';
+      content: string;
+    };
+  };
+  elements: CardElement[];      // 卡片元素数组
+}
+
+type CardElement = 
+  | { tag: 'markdown'; content: string; }
+  | { tag: 'div'; text: { tag: 'lark_md'; content: string; }; }
+  | { tag: 'hr'; }
+  | { tag: 'action'; actions: CardAction[]; }
+  | { tag: 'note'; elements: CardElement[]; };
+
+interface CardAction {
+  tag: 'button';
+  text: { tag: 'plain_text'; content: string; };
+  type: 'primary' | 'default' | 'danger';
+  url?: string;                 // 跳转链接
+  value?: Record<string, unknown>;  // 回调数据
+}
+```
+
+### 13.3 Markdown 转换为卡片元素
+
+由于飞书卡片不支持直接渲染 Markdown，需要将 Markdown 转换为卡片元素：
+
+```typescript
+/**
+ * 将 Markdown 文本转换为飞书卡片元素数组
+ * @param text Markdown 文本
+ * @returns 飞书卡片元素数组
+ */
+function convertMarkdownToCardElements(text: string): any[] {
+  const lines = text.split('\n');
+  const elements: any[] = [];
+  let currentMarkdown = '';
+  
+  for (const line of lines) {
+    // 检测 Markdown 标题（# 到 ######）
+    const headerMatch = line.match(/^(#{1,6})\s+(.+)$/);
+    
+    if (headerMatch) {
+      // 如果有累积的 Markdown 内容，先添加
+      if (currentMarkdown.trim()) {
+        elements.push({
+          tag: 'markdown',
+          content: currentMarkdown.trim(),
+        });
+        currentMarkdown = '';
+      }
+      
+      // 添加标题组件（使用加粗样式）
+      const titleText = headerMatch[2];
+      elements.push({
+        tag: 'div',
+        text: {
+          tag: 'lark_md',
+          content: `**${titleText}**`,
+        },
+      });
+    } else {
+      // 累积普通 Markdown 内容
+      currentMarkdown += line + '\n';
+    }
+  }
+  
+  // 添加剩余的 Markdown 内容
+  if (currentMarkdown.trim()) {
+    elements.push({
+      tag: 'markdown',
+      content: currentMarkdown.trim(),
+    });
+  }
+  
+  return elements;
+}
+```
+
+### 13.4 构建完整卡片
+
+```typescript
+/**
+ * 构建飞书交互式卡片消息
+ * @param text Markdown 文本
+ * @param title 可选的卡片标题
+ * @param template 主题颜色（默认蓝色）
+ * @returns JSON 字符串格式的卡片内容
+ */
+function buildInteractiveCard(
+  text: string,
+  title?: string,
+  template: string = 'blue'
+): string {
+  const elements = convertMarkdownToCardElements(text);
+  
+  const card: any = {
+    config: {
+      wide_screen_mode: true,
+    },
+    elements: elements,
+  };
+
+  // 如果有标题，添加 header
+  if (title) {
+    card.header = {
+      template: template,  // blue/green/red/orange/purple/indigo/cyan/watsapp
+      title: {
+        tag: 'plain_text',
+        content: title,
+      },
+    };
+  }
+
+  return JSON.stringify(card);
+}
+```
+
+### 13.5 使用示例
+
+**发送简单文本卡片：**
+
+```typescript
+await httpClient.im.v1.message.create({
+  params: { receive_id_type: 'chat_id' },
+  data: {
+    receive_id: 'oc_xxx',
+    msg_type: 'interactive',
+    content: buildInteractiveCard('这是一条消息', '📢 通知', 'blue'),
+  },
+});
+```
+
+**发送带按钮的卡片：**
+
+```typescript
+const card = {
+  config: { wide_screen_mode: true },
+  header: {
+    template: 'green',
+    title: { tag: 'plain_text', content: '📄 文档已生成' },
+  },
+  elements: [
+    {
+      tag: 'div',
+      text: { tag: 'lark_md', content: '**项目计划书**' },
+    },
+    {
+      tag: 'action',
+      actions: [
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '查看文档' },
+          type: 'primary',
+          url: 'https://feishu.cn/docx/xxx',
+        },
+      ],
+    },
+  ],
+};
+
+await httpClient.im.v1.message.create({
+  params: { receive_id_type: 'chat_id' },
+  data: {
+    receive_id: 'oc_xxx',
+    msg_type: 'interactive',
+    content: JSON.stringify(card),
+  },
+});
+```
+
+### 13.6 主题颜色对照表
+
+| 颜色 | template 值 | 适用场景 |
+|------|------------|----------|
+| 🔵 蓝色 | `blue` | 默认、普通通知 |
+| 🟢 绿色 | `green` | 成功、完成 |
+| 🔴 红色 | `red` | 错误、警告 |
+| 🟠 橙色 | `orange` | 处理中、提醒 |
+| 🟣 紫色 | `purple` | 特殊标记 |
+| 🔷 靛蓝 | `indigo` | 信息提示 |
+| 🩵 青色 | `cyan` | 次要信息 |
+
+### 13.7 长文本处理策略
+
+飞书消息内容最大 5000 字符，长文本需要特殊处理：
+
+```typescript
+const DOC_THRESHOLD = 500;  // 触发文档生成的阈值
+
+if (fullResponse.length > DOC_THRESHOLD) {
+  // 1. 先发送预览（前500字符）
+  const previewText = fullResponse.substring(0, DOC_THRESHOLD);
+  await sendCard(buildInteractiveCard(previewText));
+  
+  // 2. 提示正在生成文档
+  await sendCard(buildInteractiveCard(
+    '回复内容较长，正在生成飞书文档...', 
+    '生成文档中', 
+    'orange'
+  ));
+  
+  // 3. 创建飞书文档
+  const docResult = await createDocument(title, fullResponse);
+  
+  // 4. 发送文档链接卡片
+  await sendCard(buildDocumentPreviewCard(title, docUrl));
+} else {
+  // 短文本直接发送卡片
+  await sendCard(buildInteractiveCard(fullResponse));
+}
+```
+
+
+## 十四、关键词触发 Mention 功能
+
+### 14.1 功能概述
+
+在飞书群聊场景中，支持通过关键词触发自动 @ 指定用户或机器人的功能。当用户发送的消息包含特定关键词（如 `@@跟进`）时，Agent 回复会自动 @ 预配置的用户或机器人。
+
+### 14.2 配置结构
+
+```typescript
+interface FeishuMentionConfig {
+  /** 是否启用 Mention 功能 */
+  enabled: boolean;
+  /** 触发关键词列表，如 ["@@跟进", "@@提醒"] */
+  keywords: string[];
+  /** 需要 @ 的用户 Open ID 列表（人类用户，格式：ou_xxx） */
+  userOpenIds?: string[];
+  /** 需要 @ 的机器人 Open ID 列表（机器人，格式：cli_xxx） */
+  botOpenIds?: string[];
+}
+```
+
+### 14.3 前端配置界面
+
+在 Agent 的飞书配置 Tab 中，当启用飞书机器人后，显示 Mention 配置区域：
+
+| 配置项 | 说明 |
+|--------|------|
+| 启用 Mention 功能 | 开关，控制是否启用关键词触发 |
+| 触发关键词 | 逗号分隔的关键词列表，如 `@@跟进, @@提醒` |
+| 用户 Open ID | 逗号分隔的用户 Open ID（人类用户），如 `ou_xxxxx, ou_yyyyy` |
+| 机器人 Open ID | 逗号分隔的机器人 Open ID，如 `cli_xxxxx, cli_yyyyy` |
+
+### 14.4 工作流程
+
+```
+飞书群消息："@@跟进 帮我写个文案" @AgentA
+    ↓
+AgentA 检测到关键词 "@@跟进"
+    ↓
+剔除关键词，提取原始 Prompt："帮我写个文案"
+    ↓
+处理任务，生成回复
+    ↓
+在回复前添加 mention 文本：<at user_id="ou_xxx"></at>
+    ↓
+发送消息到飞书群（带 @ 用户）
+```
+
+### 14.5 关键词检测逻辑   
+
+```typescript
+/**
+ * 检测消息是否包含触发关键词
+ * @param message 消息内容
+ * @param config Mention 配置
+ * @returns 匹配结果：是否匹配、匹配的关键词、清理后的消息
+ */
+function detectMentionKeyword(
+  message: string,
+  config?: FeishuMentionConfig
+): { matched: boolean; keyword?: string; cleanedMessage: string } {
+  if (!config?.enabled || !config.keywords?.length) {
+    return { matched: false, cleanedMessage: message };
+  }
+
+  for (const keyword of config.keywords) {
+    if (message.includes(keyword)) {
+      const cleanedMessage = message.replace(keyword, '').trim();
+      return { matched: true, keyword, cleanedMessage };
+    }
+  }
+
+  return { matched: false, cleanedMessage: message };
+}
+```
+
+### 14.6 构建 Mention 文本
+
+飞书消息中使用 `<at user_id="ou_xxx"></at>` 格式来 @ 用户：
+
+```typescript
+/**
+ * 构建 Mention 文本（用于飞书消息中 @ 用户）
+ * @param userOpenIds 用户 Open ID 列表
+ * @returns Mention 文本
+ */
+function buildMentionText(userOpenIds: string[]): string {
+  if (!userOpenIds?.length) {
+    return '';
+  }
+
+  return userOpenIds
+    .map(openId => `<at user_id="${openId}"></at>`)
+    .join(' ');
+}
+```
+
+### 14.7 卡片消息中的 Mention
+
+在交互式卡片中，mention 文本需要作为独立的 div 元素添加到卡片开头：
+
+```typescript
+/**
+ * 构建带 Mention 的卡片元素
+ * @param text 原始文本
+ * @param mentionText Mention 文本
+ * @returns 卡片元素数组
+ */
+function buildCardElementsWithMention(text: string, mentionText: string): any[] {
+  const elements = convertMarkdownToCardElements(text);
+  
+  if (mentionText) {
+    elements.unshift({
+      tag: 'div',
+      text: {
+        tag: 'lark_md',
+        content: mentionText,
+      },
+    });
+  }
+  
+  return elements;
+}
+```
+
+### 14.8 配置存储
+
+Mention 配置存储在 Agent 表的 `feishuMention` 字段（JSON 类型）：
+
+```sql
+-- 数据库字段
+feishuMention Json?
+```
+
+### 14.9 使用示例
+
+**示例 1：@ 人类用户**
+
+配置：
+- 触发关键词：`@@跟进`
+- 用户 Open ID：`ou_manager001, ou_leader002`
+
+用户发送：
+```
+@@跟进 帮我写一份项目周报
+```
+
+Agent 回复：
+```
+<at user_id="ou_manager001"></at> <at user_id="ou_leader002"></at>
+
+好的，我来帮你写一份项目周报...
+
+[周报内容]
+```
+
+**示例 2：@ 机器人**
+
+配置：
+- 触发关键词：`@@转交`
+- 机器人 Open ID：`cli_bot001`（另一个 Agent 的机器人）
+
+用户发送：
+```
+@@转交 这个问题需要技术支持
+```
+
+Agent 回复：
+```
+<at user_id="cli_bot001"></at>
+
+已转交给技术支持机器人处理...
+```
+
+**示例 3：同时 @ 用户和机器人**
+
+配置：
+- 触发关键词：`@@紧急`
+- 用户 Open ID：`ou_manager001`
+- 机器人 Open ID：`cli_bot001`
+
+用户发送：
+```
+@@紧急 系统出现严重故障
+```
+
+Agent 回复：
+```
+<at user_id="ou_manager001"></at> <at user_id="cli_bot001"></at>
+
+已通知管理员和技术支持机器人...
+```
+
+### 14.10 注意事项
+
+1. **关键词精确匹配**：当前实现使用精确匹配，区分大小写和字符类型。例如 `@@FollowUp` 和 `@@followup` 视为不同关键词，英文 `@` 和中文 `＠` 也视为不同字符
+2. **多关键词匹配**：只要匹配任意一个关键词即触发，只移除第一个匹配的关键词
+3. **Open ID 获取**：
+   - 用户 Open ID：飞书开放平台 → 用户管理
+   - 机器人 Open ID：飞书开放平台 → 应用详情
+4. **权限要求**：机器人需要有发送消息和 @ 用户的权限

@@ -21,6 +21,7 @@ import {
   Alert,
   Modal,
   Checkbox,
+  Divider,
 } from 'antd';
 import {
   PlusOutlined,
@@ -106,6 +107,7 @@ const AgentPage: React.FC = () => {
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [selectedAgentForApi, setSelectedAgentForApi] = useState<Agent | null>(null);
   const [feishuBotEnabled, setFeishuBotEnabled] = useState(false);
+  const [mentionEnabled, setMentionEnabled] = useState(false);
   const [hasModelTabChanges, setHasModelTabChanges] = useState(false);
 
   const { data: agents, isLoading } = useQuery({
@@ -226,6 +228,12 @@ const AgentPage: React.FC = () => {
         systemPrompt: '',
         ui: defaultConfig.ui,
       },
+      feishuMention: {
+        enabled: false,
+        keywords: '',
+        userOpenIds: '',
+        notifyBotIds: '',
+      },
     });
     setActiveTab('basic');
     setDrawerOpen(true);
@@ -236,6 +244,7 @@ const AgentPage: React.FC = () => {
     const providerId = agent.config?.model?.provider || '';
     setSelectedProviderId(providerId);
     setFeishuBotEnabled(agent.feishuBotEnabled ?? false);
+    setMentionEnabled(agent.feishuMention?.enabled ?? false);
     setHasModelTabChanges(false);
     
     const baseConfig = agent.isSystem ? ({} as Partial<AgentConfig>) : defaultConfig;
@@ -249,6 +258,12 @@ const AgentPage: React.FC = () => {
       feishuAppSecret: agent.feishuAppSecret,
       feishuBotEnabled: agent.feishuBotEnabled,
       feishuWorkspace: agent.feishuWorkspace,
+      feishuMention: agent.feishuMention ? {
+        enabled: agent.feishuMention.enabled,
+        keywords: agent.feishuMention.keywords?.join(', ') || '',
+        userOpenIds: agent.feishuMention.userOpenIds?.join(', ') || '',
+        notifyBotIds: agent.feishuMention.notifyBotIds?.join(', ') || '',
+      } : { enabled: false, keywords: '', userOpenIds: '', notifyBotIds: '' },
       config: {
         ...baseConfig,
         ...agent.config,
@@ -325,7 +340,21 @@ const AgentPage: React.FC = () => {
       feishuAppSecret: values.feishuAppSecret,
       feishuBotEnabled: values.feishuBotEnabled,
       feishuWorkspace: values.feishuWorkspace,
+      feishuMention: values.feishuMention?.enabled ? {
+        enabled: true,
+        keywords: values.feishuMention.keywords 
+          ? values.feishuMention.keywords.split(',').map((k: string) => k.trim()).filter(Boolean)
+          : [],
+        userOpenIds: values.feishuMention.userOpenIds
+          ? values.feishuMention.userOpenIds.split(',').map((id: string) => id.trim()).filter(Boolean)
+          : [],
+        notifyBotIds: values.feishuMention.notifyBotIds
+          ? values.feishuMention.notifyBotIds.split(',').map((id: string) => id.trim()).filter(Boolean)
+          : [],
+      } : { enabled: false, keywords: [], userOpenIds: [], notifyBotIds: [] },
     };
+
+    console.log('[AgentPage] Submitting feishuMention:', input.feishuMention);
 
     if (editingAgent) {
       if (!editingAgent.isSystem) {
@@ -345,25 +374,6 @@ const AgentPage: React.FC = () => {
     setDrawerOpen(false);
     setEditingAgent(null);
     form.resetFields();
-  };
-
-  const handleProviderChange = (providerId: string) => {
-    const provider = activeProviders.find(p => p.id === providerId);
-    setSelectedProviderId(providerId);
-    setHasModelTabChanges(true);
-    
-    if (provider) {
-      form.setFieldsValue({
-        config: {
-          model: {
-            provider: providerId,
-            modelId: provider.defaultModel || provider.models?.[0] || '',
-            temperature: provider.temperature,
-            maxTokens: provider.maxTokens,
-          },
-        },
-      });
-    }
   };
 
   const handleShowApiExample = (agent: Agent) => {
@@ -801,6 +811,52 @@ const AgentPage: React.FC = () => {
               启用飞书机器人
             </Checkbox>
           </Form.Item>
+          
+          {/* Mention 配置 */}
+           {feishuBotEnabled && (
+             <>
+               <Divider>Mention 配置</Divider>
+              <Alert
+                type="info"
+                showIcon
+                message="关键词触发自动 @ 用户或机器人"
+                description="当消息包含指定关键词时，回复会自动 @ 配置的用户或机器人"
+              />
+              <Form.Item name={['feishuMention', 'enabled']} valuePropName="checked">
+                <Checkbox 
+                  checked={mentionEnabled} 
+                  onChange={e => setMentionEnabled(e.target.checked)}
+                >
+                  启用 Mention 功能
+                </Checkbox>
+              </Form.Item>
+              {mentionEnabled && (
+                <>
+                  <Form.Item
+                    name={['feishuMention', 'keywords']}
+                    label="触发关键词"
+                    tooltip="当消息包含这些关键词时，会自动 @ 配置的用户或机器人。多个关键词用逗号分隔"
+                  >
+                    <Input placeholder="@@跟进, @@提醒" />
+                  </Form.Item>
+                  <Form.Item
+                    name={['feishuMention', 'userOpenIds']}
+                    label="用户 Open ID"
+                    tooltip="需要 @ 的用户 Open ID（人类用户，格式：ou_xxx），多个用户用逗号分隔。在飞书开放平台 → 用户管理 获取"
+                  >
+                    <Input placeholder="ou_xxxxx, ou_yyyyy" />
+                  </Form.Item>
+                  <Form.Item
+                    name={['feishuMention', 'notifyBotIds']}
+                    label="通知机器人 App ID"
+                    tooltip="需要通知的机器人 App ID（格式：cli_xxx），多个机器人用逗号分隔。关键词触发后，系统将直接调用该机器人的 API 发送消息到当前群聊"
+                  >
+                    <Input placeholder="cli_xxxxx, cli_yyyyy" />
+                  </Form.Item>
+                </>
+              )}
+            </>
+          )}
         </Space>
       ),
     },

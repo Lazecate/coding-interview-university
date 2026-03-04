@@ -16,6 +16,7 @@ import {
   TASK_PRIORITY,
   ChatTaskData,
   FeishuMessageTaskData,
+  NotifyBotTaskData,
 } from './types.js';
 
 const globalForQueueEvents = globalThis as unknown as {
@@ -42,10 +43,15 @@ export async function addTask<T extends TaskData>(
 ): Promise<{ jobId: string; dbTaskId: string }> {
   const jobId = options.jobId || uuidv4();
 
+  // 获取 agentId：对于 notify_bot 类型，使用 targetAgentId
+  const agentId = data.taskType === 'notify_bot' 
+    ? (data as NotifyBotTaskData).targetAgentId 
+    : (data as any).agentId;
+
   const taskCreateInput: Prisma.TaskCreateInput = {
     taskId: jobId,
     taskType: data.taskType,
-    agent: { connect: { id: data.agentId } },
+    agent: { connect: { id: agentId } },
     message: 'message' in data ? data.message : '',
     priority: options.priority ?? TASK_PRIORITY.NORMAL,
     status: 'pending',

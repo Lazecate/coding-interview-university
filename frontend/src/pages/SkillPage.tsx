@@ -26,7 +26,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { skillApi } from '../api';
+import { skillApi, toolApi } from '../api';
 import { JsonEditor } from '../components/ui/JsonEditor';
 import { WorkflowEditor } from '../components/workflow/WorkflowEditor';
 import type {
@@ -83,7 +83,7 @@ const SkillPage: React.FC = () => {
   const { data: tools } = useQuery({
     queryKey: ['tools'],
     queryFn: async () => {
-      const response = await skillApi.list();
+      const response = await toolApi.list();
       return response.data.items;
     },
     refetchOnMount: 'always',
@@ -340,7 +340,7 @@ const SkillPage: React.FC = () => {
             <Select
               mode="multiple"
               placeholder="选择依赖的工具"
-              options={tools?.map((t: Skill) => ({ label: t.name, value: t.id }))}
+              options={tools?.map((t) => ({ label: t.name, value: t.id }))}
             />
           </Form.Item>
           <Form.Item

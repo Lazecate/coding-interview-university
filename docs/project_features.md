@@ -1526,7 +1526,99 @@ Worker 异步处理
 | 图片消息 | ⏳ | 待实现 |
 | 文件消息 | ⏳ | 待实现 |
 
-### 13.6 使用场景 ✅ 已实现
+### 13.6 群聊 @Mention 功能 ⏳ 部分实现
+
+**功能说明：**
+
+在飞书群聊场景中，机器人通过 @提及 的方式被唤醒，允许多个机器人共存于同一群聊。
+
+| 场景 | 触发条件 | 当前状态 |
+|------|---------|----------|
+| **私聊** | 所有消息自动响应 | ✅ 已实现 |
+| **群聊 @提及** | 仅响应 @了自己的消息 | ✅ 已实现 |
+| **群聊无 @** | 不响应，避免干扰 | ✅ 已实现 |
+
+**消息结构示例：**
+
+```json
+{
+  "message": {
+    "chat_type": "group",
+    "content": "{\"text\":\"@_user_1 你好\"}",
+    "mentions": [
+      {
+        "id": { "open_id": "cli_xxx" },
+        "name": "UtenonBot",
+        "key": "@_user_1"
+      }
+    ]
+  }
+}
+```
+
+
+### 13.7 关键词触发 Mention 功能 ✅ 已实现
+
+**功能说明：**
+
+在飞书群聊场景中，支持通过关键词触发自动 @ 指定用户的功能。当用户发送的消息包含特定关键词（如 `@@跟进`）时，Agent 回复会自动 @ 预配置的用户。
+
+**配置结构：**
+
+```typescript
+interface FeishuMentionConfig {
+  enabled: boolean;           // 是否启用
+  keywords: string[];         // 触发关键词，如 ["@@跟进", "@@提醒"]
+  userOpenIds?: string[];     // 用户 Open ID 列表（人类用户，格式：ou_xxx）
+  botOpenIds?: string[];      // 机器人 Open ID 列表（机器人，格式：cli_xxx）
+}
+```
+
+**前端配置界面：**
+
+| 配置项 | 说明 |
+|--------|------|
+| 启用 Mention 功能 | 开关，控制是否启用关键词触发 |
+| 触发关键词 | 逗号分隔的关键词列表，如 `@@跟进, @@提醒` |
+| 用户 Open ID | 逗号分隔的用户 Open ID（人类用户），如 `ou_xxxxx, ou_yyyyy` |
+| 机器人 Open ID | 逗号分隔的机器人 Open ID，如 `cli_xxxxx, cli_yyyyy` |
+
+**工作流程：**
+
+```
+飞书群消息："@@跟进 帮我写个文案" @AgentA
+    ↓
+AgentA 检测到关键词 "@@跟进"
+    ↓
+剔除关键词，提取原始 Prompt："帮我写个文案"
+    ↓
+处理任务，生成回复
+    ↓
+在回复前添加 mention 文本：<at user_id="ou_xxx"></at>
+    ↓
+发送消息到飞书群（带 @ 用户）
+```
+
+**使用示例：**
+
+```
+用户发送: @@跟进 帮我写一份项目周报
+
+Agent 回复:
+<at user_id="ou_manager001"></at> <at user_id="ou_leader002"></at>
+
+好的，我来帮你写一份项目周报...
+```
+
+**核心代码文件：**
+
+| 文件 | 说明 |
+|------|------|
+| [connectors/feishu/types.ts](../backend/src/connectors/feishu/types.ts) | `FeishuMentionConfig` 类型定义 |
+| [worker/feishu.handler.ts](../backend/src/worker/feishu.handler.ts) | 关键词检测和 mention 逻辑 |
+| [frontend/src/pages/AgentPage.tsx](../frontend/src/pages/AgentPage.tsx) | Mention 配置表单 |
+
+### 13.8 使用场景 ✅ 已实现
 
 **场景 1：群聊智能助手**
 
@@ -1563,7 +1655,7 @@ Agent 生成完整回复（>500字符）
 群B ──▶ Agent B ──┘
 ```
 
-### 13.7 核心代码文件
+### 13.9 核心代码文件
 
 | 文件 | 说明 |
 |------|------|
@@ -1580,10 +1672,12 @@ Agent 生成完整回复（>500字符）
 | 版本 | 日期 | 更新内容 |
 |------|------|----------|
 | 1.0.0 | 2026-02 | 初始版本，实现核心功能 |
+| 1.1.0 | 2026-03 | 新增群聊 @Mention 功能设计 |
+| 1.2.0 | 2026-03-03 | 新增关键词触发 Mention 功能（@@跟进 自动 @ 用户） |
 
 ---
 
-## 十四、相关文档
+## 十五、相关文档
 
 - [项目启动说明](./project_startup.md)
 - [Agent 集群架构设计](./agent_cluster_architecture.md)

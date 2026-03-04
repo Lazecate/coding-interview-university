@@ -6,7 +6,7 @@
 import { Worker, Job } from 'bullmq';
 import { TaskHandler } from './base.handler.js';
 import { chatTaskHandler } from './chat.handler.js';
-import { feishuMessageTaskHandler } from './feishu.handler.js';
+import { feishuMessageTaskHandler, notifyBotTaskHandler } from './feishu.handler.js';
 import { createWorkerOptions, QUEUE_CONFIG } from '../queue/config.js';
 import { TaskData, TaskResult } from '../queue/types.js';
 
@@ -14,6 +14,7 @@ const handlers: Map<string, TaskHandler> = new Map();
 
 handlers.set(chatTaskHandler.taskType, chatTaskHandler);
 handlers.set(feishuMessageTaskHandler.taskType, feishuMessageTaskHandler);
+handlers.set(notifyBotTaskHandler.taskType, notifyBotTaskHandler);
 
 let worker: Worker | null = null;
 

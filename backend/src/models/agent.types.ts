@@ -79,6 +79,13 @@ export interface CreateAgentRequest {
   feishuAppId?: string;
   feishuAppSecret?: string;
   feishuBotEnabled?: boolean;
+  feishuWorkspace?: string;
+  feishuMention?: {
+    enabled: boolean;
+    keywords: string[];
+    userOpenIds?: string[];
+    notifyBotIds?: string[];
+  };
 }
 
 /**
@@ -94,6 +101,12 @@ export interface UpdateAgentRequest {
   feishuAppSecret?: string;
   feishuBotEnabled?: boolean;
   feishuWorkspace?: string;
+  feishuMention?: {
+    enabled: boolean;
+    keywords: string[];
+    userOpenIds?: string[];
+    notifyBotIds?: string[];
+  };
 }
 
 /**

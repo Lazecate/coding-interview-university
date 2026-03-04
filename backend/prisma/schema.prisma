@@ -15,6 +15,7 @@ model Agent {
   status           String         @default("active")
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
+  feishuMention    Json?
   feishuAppId      String?
   feishuAppSecret  String?
   feishuBotEnabled Boolean        @default(false)
@@ -80,9 +81,9 @@ model Session {
   conversationId String
   executions     Execution[]
   messages       Message[]
-  tasks          Task[]
   agent          Agent        @relation(fields: [agentId], references: [id])
   conversation   Conversation @relation(fields: [conversationId], references: [id])
+  tasks          Task[]
 
   @@map("sessions")
 }
@@ -105,7 +106,6 @@ model Execution {
   sessionId String?
   skillId   String?
   toolId    String?
-  taskId    String?
   type      String
   input     Json
   output    Json?
@@ -114,18 +114,19 @@ model Execution {
   duration  Int?
   createdAt DateTime  @default(now())
   endedAt   DateTime?
+  taskId    String?
   agent     Agent     @relation(fields: [agentId], references: [id])
   session   Session?  @relation(fields: [sessionId], references: [id])
   skill     Skill?    @relation(fields: [skillId], references: [id])
-  tool      Tool?     @relation(fields: [toolId], references: [id])
   task      Task?     @relation(fields: [taskId], references: [id])
+  tool      Tool?     @relation(fields: [toolId], references: [id])
 
   @@map("executions")
 }
 
 model Task {
-  id          String    @id @default(cuid())
-  taskId      String    @unique
+  id          String      @id @default(cuid())
+  taskId      String      @unique
   taskType    String
   agentId     String
   sessionId   String?
@@ -133,18 +134,18 @@ model Task {
   userId      String?
   message     String
   files       Json?
-  priority    Int       @default(0)
-  status      String    @default("pending")
-  retryCount  Int       @default(0)
+  priority    Int         @default(0)
+  status      String      @default("pending")
+  retryCount  Int         @default(0)
   error       String?
   result      Json?
   duration    Int?
-  createdAt   DateTime  @default(now())
+  createdAt   DateTime    @default(now())
   startedAt   DateTime?
   completedAt DateTime?
-  agent       Agent     @relation(fields: [agentId], references: [id])
-  session     Session?  @relation(fields: [sessionId], references: [id])
   executions  Execution[]
+  agent       Agent       @relation(fields: [agentId], references: [id])
+  session     Session?    @relation(fields: [sessionId], references: [id])
 
   @@index([agentId])
   @@index([status])

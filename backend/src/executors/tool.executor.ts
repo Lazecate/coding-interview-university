@@ -123,7 +123,7 @@ export class ToolExecutor {
       }
 
       // 检查是否为内置工具（内置工具没有数据库记录）
-      const builtinToolIds = ['web_scraper', 'document_parser', 'file_info', 'pdf_parser', 'http_request', 'code_runner', 'chart_generator'];
+      const builtinToolIds = ['web_scraper', 'document_parser', 'file_info', 'http_request', 'code_runner', 'chart_generator'];
       if (builtinToolIds.includes(params.toolId)) {
         console.log(`[ToolExecutor] Skipping execution record for builtin tool: ${params.toolId}`);
         return;

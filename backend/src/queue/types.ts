@@ -3,7 +3,7 @@
  * 用于 BullMQ 任务队列的任务类型和接口定义
  */
 
-export type TaskType = 'chat' | 'skill' | 'tool' | 'feishu_message';
+export type TaskType = 'chat' | 'skill' | 'tool' | 'feishu_message' | 'notify_bot';
 
 export type TaskStatus = 'pending' | 'waiting' | 'active' | 'completed' | 'failed' | 'delayed';
 
@@ -74,11 +74,45 @@ export interface FeishuMessageTaskData {
     encryptKey?: string;
     domain?: string;
     folderToken?: string;
+    mention?: {
+      enabled: boolean;
+      keywords: string[];
+      userOpenIds?: string[];
+      notifyBotIds?: string[];
+    };
   };
   sessionId?: string;
 }
 
-export type TaskData = ChatTaskData | SkillTaskData | ToolTaskData | FeishuMessageTaskData;
+/**
+ * 通知机器人任务数据
+ * 当 Agent A 完成任务后，通知 Agent B（机器人）继续处理
+ */
+export interface NotifyBotTaskData {
+  taskType: 'notify_bot';
+  /** 目标 Agent ID（机器人对应的 Agent） */
+  targetAgentId: string;
+  /** 源 Agent ID（触发通知的 Agent） */
+  sourceAgentId: string;
+  /** 消息内容（源 Agent 的 fullResponse） */
+  message: string;
+  /** 群聊 ID */
+  chatId: string;
+  /** 接收者 ID */
+  receiveId: string;
+  receiveIdType: 'open_id' | 'chat_id';
+  /** 源 Agent 的飞书配置 */
+  feishuConfig: {
+    appId: string;
+    appSecret: string;
+    domain?: string;
+    folderToken?: string;
+  };
+  /** 源会话 ID（可选） */
+  sessionId?: string;
+}
+
+export type TaskData = ChatTaskData | SkillTaskData | ToolTaskData | FeishuMessageTaskData | NotifyBotTaskData;
 
 export interface TaskResult {
   success: boolean;

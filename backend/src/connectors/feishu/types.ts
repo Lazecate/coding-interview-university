@@ -5,6 +5,22 @@ export interface FeishuBotConfig {
   encryptKey?: string;
   domain?: string;
   folderToken?: string;
+  mention?: FeishuMentionConfig;
+}
+
+/**
+ * 飞书 Mention 配置
+ * 用于关键词触发时自动 @ 指定用户或通知指定机器人
+ */
+export interface FeishuMentionConfig {
+  /** 是否启用 Mention 功能 */
+  enabled: boolean;
+  /** 触发关键词列表，如 ["@@跟进", "@@提醒"] */
+  keywords: string[];
+  /** 需要 @ 的用户 Open ID 列表（人类用户，格式：ou_xxx） */
+  userOpenIds?: string[];
+  /** 需要通知的机器人 App ID 列表（机器人，格式：cli_xxx），将直接调用 API 发送消息 */
+  notifyBotIds?: string[];
 }
 
 export interface FeishuAgentConfig {

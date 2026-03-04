@@ -263,7 +263,10 @@ export const ToolTestPage: React.FC = () => {
   }, [form, fileFieldsAnalysis.fileNameField]);
 
   const renderFormItem = (name: string, prop: any) => {
-    const type = prop.type || 'string';
+    let type = prop.type || 'string';
+    if (Array.isArray(type)) {
+      type = type.find((t: string) => ['array', 'object'].includes(t)) || type[0] || 'string';
+    }
     const description = prop.description || '';
     const enumValues = prop.enum || [];
     
@@ -397,9 +400,13 @@ export const ToolTestPage: React.FC = () => {
       
       for (const [key, value] of Object.entries(values)) {
         const prop = properties[key] || {};
-        if (prop.type === 'array' || prop.type === 'object') {
+        const propType = prop.type;
+        const isComplexType = propType === 'array' || propType === 'object' || 
+          (Array.isArray(propType) && propType.some((t: string) => ['array', 'object'].includes(t)));
+        
+        if (isComplexType && typeof value === 'string') {
           try {
-            processedValues[key] = JSON.parse(value as string);
+            processedValues[key] = JSON.parse(value);
           } catch {
             processedValues[key] = value;
           }

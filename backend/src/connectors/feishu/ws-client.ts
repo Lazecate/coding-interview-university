@@ -178,6 +178,8 @@ export async function startFeishuWSClient(agentId: string, config: FeishuBotConf
       } else if (data.body && data.body.content) {
         messageContent = data.body.content;
       }
+      
+      console.log(`[FeishuWS] Raw messageContent: "${messageContent}"`);
 
       // 提取文本内容 - 支持多种消息类型
       let textContent = '';
@@ -189,14 +191,22 @@ export async function startFeishuWSClient(agentId: string, config: FeishuBotConf
           contentObj = messageContent;
         }
         
+        console.log(`[FeishuWS] Parsed message content:`, JSON.stringify(contentObj).slice(0, 500));
+        
         if (messageType === 'text') {
           textContent = contentObj.text || '';
         } else if (messageType === 'post') {
-          if (contentObj.post && contentObj.content) {
-            const paragraphs = contentObj.content || [];
-            textContent = paragraphs.map((para: any) => {
-              if (para.text) return para.text;
-              if (para.text_run) return para.text_run.content || '';
+          // post 消息结构: { title: "", content: [[{tag: "text", text: "..."}, ...], ...] }
+          if (contentObj.content && Array.isArray(contentObj.content)) {
+            const paragraphs = contentObj.content;
+            textContent = paragraphs.map((paragraph: any[]) => {
+              if (Array.isArray(paragraph)) {
+                return paragraph.map((item: any) => {
+                  if (item.tag === 'text') return item.text || '';
+                  if (item.tag === 'at') return `@${item.user_name || item.user_id || ''}`;
+                  return '';
+                }).join('');
+              }
               return '';
             }).join('\n');
           }
@@ -311,6 +321,8 @@ export async function startFeishuWSClient(agentId: string, config: FeishuBotConf
       }
 
       const finalMessage = feishuContext + enrichedContent;
+      
+      console.log(`[FeishuWS] Final message to process: "${finalMessage.slice(0, 200)}..."`);
 
       // 检测 /new 命令，开启新对话
       if (textContent.trim() === '/new') {
@@ -405,6 +417,8 @@ export async function startFeishuWSClient(agentId: string, config: FeishuBotConf
   // 注册消息接收事件处理器
   eventDispatcher.register({
     'im.message.receive_v1': (data: any) => {
+      console.log(`[FeishuWS] Received message event:`, JSON.stringify(data).slice(0, 500));
+      
       // 消息去重：检查是否已处理过该消息
       const messageId = data.message?.message_id || data.message_id || data.uuid;
       if (messageId && processedMessageIds.has(messageId)) {
@@ -420,6 +434,8 @@ export async function startFeishuWSClient(agentId: string, config: FeishuBotConf
           ids.slice(-500).forEach(id => processedMessageIds.add(id));
         }
       }
+      
+      console.log(`[FeishuWS] Processing message ${messageId}`);
       
       // 立即异步处理消息，不等待处理完成
       // 这样可以确保飞书在3秒内收到响应，避免重复推送
@@ -482,11 +498,27 @@ export async function restartFeishuWSClient(agentId: string): Promise<void> {
   const workspace = (agent as any).feishuWorkspace || 'https://feishu.cn';
   const { domain, folderToken } = parseWorkspace(workspace);
   
+  // 解析 mention 配置
+  let mention: any = undefined;
+  if (agent.feishuMention) {
+    try {
+      mention = typeof agent.feishuMention === 'string' 
+        ? JSON.parse(agent.feishuMention) 
+        : agent.feishuMention;
+      console.log(`[FeishuWS] Parsed feishuMention for agent ${agentId}:`, mention);
+    } catch (e) {
+      console.warn(`[FeishuWS] Failed to parse feishuMention for agent ${agentId}`);
+    }
+  } else {
+    console.log(`[FeishuWS] No feishuMention configured for agent ${agentId}`);
+  }
+  
   await startFeishuWSClient(agentId, {
     appId: agent.feishuAppId,
     appSecret: agent.feishuAppSecret,
     domain,
     folderToken,
+    mention,
   });
 }
 
@@ -549,11 +581,27 @@ export async function startAllFeishuWSClients(): Promise<void> {
         const workspace = agentWithWorkspace.feishuWorkspace || 'https://feishu.cn';
         const { domain, folderToken } = parseWorkspace(workspace);
         
+        // 解析 mention 配置
+        let mention: any = undefined;
+        if (agentWithWorkspace.feishuMention) {
+          try {
+            mention = typeof agentWithWorkspace.feishuMention === 'string' 
+              ? JSON.parse(agentWithWorkspace.feishuMention) 
+              : agentWithWorkspace.feishuMention;
+            console.log(`[FeishuWS] Parsed feishuMention for agent ${agent.id}:`, mention);
+          } catch (e) {
+            console.warn(`[FeishuWS] Failed to parse feishuMention for agent ${agent.id}`);
+          }
+        } else {
+          console.log(`[FeishuWS] No feishuMention configured for agent ${agent.id}`);
+        }
+        
         await startFeishuWSClient(agent.id, {
           appId: agent.feishuAppId,
           appSecret: agent.feishuAppSecret,
           domain,
           folderToken,
+          mention,
         });
       } catch (error) {
         console.error(`[FeishuWS] Failed to start client for agent ${agent.id}:`, error);

@@ -417,7 +417,7 @@ export class ChatService {
         console.error('[ChatService] No valid files with paths found');
       } else {
         const fileInfo = validFiles.map(f => `- 文件名: ${f.name}, 路径: ${f.path}`).join(' ');
-        const fileContext = `用户已上传以下文件，你可以通过文件路径访问这些文件： ${fileInfo} 当需要处理文件时，请使用以下工具： - document_parser: 用于读取和解析文件内容（支持 PDF、Word、Excel、TXT、CSV、JSON 等格式） - file_info: 用于获取文件的基本信息（大小、类型、修改时间等） - pdf_parser: 专门用于解析 PDF 文件 使用示例： { "name": "document_parser", "arguments": { "filePath": "文件路径", "parseContent": true } }`;
+        const fileContext = `用户已上传以下文件，你可以通过文件路径访问这些文件： ${fileInfo} 当需要处理文件时，请使用以下工具： - document_parser: 用于读取和解析文件内容（支持 PDF、Word、Excel、TXT、CSV、JSON 等格式） - file_info: 用于获取文件的基本信息（大小、类型、修改时间等） 使用示例： { "name": "document_parser", "arguments": { "filePath": "文件路径", "parseContent": true } }`;
         
         messages.push({
           role: 'system',

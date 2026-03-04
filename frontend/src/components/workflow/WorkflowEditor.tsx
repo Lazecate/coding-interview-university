@@ -179,7 +179,14 @@ const BranchEditor: React.FC<BranchEditorProps> = ({ branches, defaultSteps, onC
   const handleEditBranchStep = (branchIndex: number, stepIndex: number) => {
     const step = branches[branchIndex].steps[stepIndex];
     setEditingBranchStep({ branchIndex, stepIndex });
-    branchStepForm.setFieldsValue(step);
+    
+    // 将 parameters 对象转换为 JSON 字符串，以便在 TextArea 中显示
+    const formValues = {
+      ...step,
+      parameters: step.parameters ? JSON.stringify(step.parameters, null, 2) : '',
+    };
+    
+    branchStepForm.setFieldsValue(formValues);
     setBranchStepModalOpen(true);
   };
 
@@ -196,10 +203,21 @@ const BranchEditor: React.FC<BranchEditorProps> = ({ branches, defaultSteps, onC
     if (!editingBranchStep) return;
     
     const values = branchStepForm.getFieldsValue();
+    
+    // 将 parameters JSON 字符串解析回对象
+    let parsedValues = { ...values };
+    if (values.parameters && typeof values.parameters === 'string') {
+      try {
+        parsedValues.parameters = JSON.parse(values.parameters);
+      } catch (e) {
+        parsedValues.parameters = values.parameters;
+      }
+    }
+    
     const newBranches = [...branches];
     newBranches[editingBranchStep.branchIndex].steps[editingBranchStep.stepIndex] = {
       ...newBranches[editingBranchStep.branchIndex].steps[editingBranchStep.stepIndex],
-      ...values,
+      ...parsedValues,
     };
     onChange(newBranches, defaultSteps);
     setBranchStepModalOpen(false);
@@ -610,7 +628,14 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
   const handleEditStep = useCallback((step: Step, index: number) => {
     setEditingStep(step);
     setEditingStepIndex(index);
-    stepForm.setFieldsValue(step);
+    
+    // 将 parameters 对象转换为 JSON 字符串，以便在 TextArea 中显示
+    const formValues = {
+      ...step,
+      parameters: step.parameters ? JSON.stringify(step.parameters, null, 2) : '',
+    };
+    
+    stepForm.setFieldsValue(formValues);
     setStepModalOpen(true);
   }, []);
 
@@ -628,7 +653,18 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
 
   const handleSaveStep = async () => {
     const values = await stepForm.validateFields();
-    const updatedStep = { ...editingStep, ...values } as Step;
+    
+    // 将 parameters JSON 字符串解析回对象
+    let parsedValues = { ...values };
+    if (values.parameters && typeof values.parameters === 'string') {
+      try {
+        parsedValues.parameters = JSON.parse(values.parameters);
+      } catch (e) {
+        parsedValues.parameters = values.parameters;
+      }
+    }
+    
+    const updatedStep = { ...editingStep, ...parsedValues } as Step;
 
     const newWorkflows = workflows.map((w) =>
       w.id === activeWorkflowId

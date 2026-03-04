@@ -22,6 +22,7 @@ export class AgentService {
       name: data.name,
       type: data.type,
       config: data.config,
+      feishuMention: data.feishuMention,
     });
     
     return prisma.agent.create({
@@ -34,6 +35,8 @@ export class AgentService {
         feishuAppId: data.feishuAppId,
         feishuAppSecret: data.feishuAppSecret,
         feishuBotEnabled: data.feishuBotEnabled,
+        feishuWorkspace: data.feishuWorkspace,
+        feishuMention: data.feishuMention as any,
       },
     });
   }
@@ -252,6 +255,7 @@ export class AgentService {
     if (data.feishuAppSecret !== undefined) updateData.feishuAppSecret = data.feishuAppSecret;
     if (data.feishuBotEnabled !== undefined) updateData.feishuBotEnabled = data.feishuBotEnabled;
     if (data.feishuWorkspace !== undefined) updateData.feishuWorkspace = data.feishuWorkspace;
+    if (data.feishuMention !== undefined) updateData.feishuMention = data.feishuMention;
     
     // 合并 config 而不是直接覆盖
     if (data.config !== undefined) {

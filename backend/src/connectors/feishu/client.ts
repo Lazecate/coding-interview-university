@@ -88,11 +88,15 @@ export class FeishuClient {
    * 发送卡片消息
    */
   async sendInteractiveCard(
-    receiveId: string, 
-    receiveIdType: 'open_id' | 'chat_id', 
+    receiveId: string,
+    receiveIdType: 'open_id' | 'chat_id',
     cardContent: Record<string, unknown>
   ): Promise<FeishuSendMessageResponse> {
     try {
+      const contentStr = JSON.stringify(cardContent);
+      console.log(`[FeishuClient] sendInteractiveCard to ${receiveId} (${receiveIdType})`);
+      console.log(`[FeishuClient] Card content:`, contentStr);
+
       const response = await this.client.im.message.create({
         params: {
           receive_id_type: receiveIdType,
@@ -100,9 +104,13 @@ export class FeishuClient {
         data: {
           receive_id: receiveId,
           msg_type: 'interactive',
-          content: JSON.stringify(cardContent),
+          content: contentStr,
         },
       });
+      
+      if (response.code !== 0) {
+        console.error(`[FeishuClient] sendInteractiveCard failed: code=${response.code}, msg=${response.msg}`);
+      }
       
       return {
         code: response.code ?? -1,
@@ -113,6 +121,55 @@ export class FeishuClient {
       console.error('[FeishuClient] Send card message error:', error);
       throw error;
     }
+  }
+
+  /**
+   * 将 Markdown 表格转换为纯文本格式
+   * 飞书的 Markdown 转换 API 对表格支持有限，需要转换为纯文本
+   * @param content 原始 Markdown 内容
+   * @returns 处理后的内容
+   */
+  private convertMarkdownTablesToText(content: string): string {
+    // 匹配 Markdown 表格的正则表达式
+    // 表格格式：
+    // | 列1 | 列2 | 列3 |
+    // |-----|-----|-----|
+    // | 值1 | 值2 | 值3 |
+    const tableRegex = /(\|[^\n]+\|\n)+(\|[-:| ]+\|\n)(\|[^\n]+\|\n?)+/g;
+    
+    return content.replace(tableRegex, (tableMatch) => {
+      const lines = tableMatch.trim().split('\n');
+      if (lines.length < 2) return tableMatch;
+      
+      // 解析表格
+      const rows: string[][] = [];
+      for (const line of lines) {
+        // 跳过分隔行
+        if (line.match(/^\|[-:| ]+\|$/)) continue;
+        
+        // 解析单元格
+        const cells = line
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map(cell => cell.trim());
+        
+        if (cells.length > 0) {
+          rows.push(cells);
+        }
+      }
+      
+      if (rows.length === 0) return tableMatch;
+      
+      // 转换为纯文本格式
+      let textOutput = '\n**表格内容：**\n```\n';
+      for (const row of rows) {
+        textOutput += row.join(' | ') + '\n';
+      }
+      textOutput += '```\n';
+      
+      return textOutput;
+    });
   }
 
   /**
@@ -188,7 +245,15 @@ export class FeishuClient {
   async createBlocksFromMarkdown(documentId: string, content: string): Promise<boolean> {
     try {
       console.log('[FeishuClient] Converting Markdown to blocks, content length:', content.length);
+
+      // 预处理：将 Markdown 表格转换为纯文本格式
+      // 飞书的 Markdown 转换 API 对表格支持有限，需要特殊处理
+      const processedContent = this.convertMarkdownTablesToText(content);
       
+      if (processedContent !== content) {
+        console.log('[FeishuClient] Tables converted to text format');
+      }
+
       // 第一步：调用转换 API 将 Markdown 转换为文档块
       // 使用 SDK 的底层请求方法
       const convertResponse: any = await this.client.request({
@@ -199,7 +264,7 @@ export class FeishuClient {
         },
         data: {
           content_type: 'markdown',
-          content: content,
+          content: processedContent,
         },
       });
       

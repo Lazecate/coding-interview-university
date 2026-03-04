@@ -6,7 +6,6 @@ import { jsonPath } from './json_path.js';
 import { datetime } from './datetime.js';
 import { documentParser } from './document_parser.js';
 import { fileInfo } from './file_info.js';
-import { pdfParser } from './pdf_parser.js';
 import { httpRequest } from './http_request.js';
 import { webScraper } from './web_scraper.js';
 import { feishuSendMessage, feishuSendCard, feishuCreateDocument, feishuReadDocument } from './feishu/index.js';
@@ -302,54 +301,6 @@ const builtinTools: Array<{ definition: ToolDefinition; func: any }> = [
       },
     },
     func: documentParser,
-  },
-  {
-    definition: {
-      id: 'pdf_parser',
-      name: 'PDF Parser',
-      version: '1.0.0',
-      description: '解析 PDF 文件，提取文本内容',
-      category: 'file',
-      tags: ['pdf', 'parser', 'document'],
-      inputSchema: {
-        type: 'object',
-        properties: {
-          file: {
-            type: 'string',
-            description: 'PDF 文件的 Base64 编码内容',
-          },
-          filePath: {
-            type: 'string',
-            description: 'PDF 文件路径',
-          },
-          content: {
-            type: 'string',
-            description: 'PDF 文件内容（Base64）',
-          },
-        },
-      },
-      outputSchema: {
-        type: 'object',
-        properties: {
-          success: { type: 'boolean' },
-          text: { type: 'string' },
-          pages: { type: 'number' },
-          info: { type: 'object' },
-          error: { type: 'string' },
-        },
-      },
-      execution: {
-        type: 'builtin',
-        entrypoint: 'pdf_parser',
-        timeout: 60,
-      },
-      permissions: {
-        network: false,
-        filesystem: ['read'],
-        envVars: [],
-      },
-    },
-    func: pdfParser,
   },
   {
     definition: {

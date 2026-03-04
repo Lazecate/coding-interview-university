@@ -63,7 +63,7 @@ const FILE_CATEGORIES: Record<string, string> = {
 };
 
 const PARSER_SUGGESTIONS: Record<string, string> = {
-  '.pdf': 'pdf_parser',
+  '.pdf': 'document_parser',
   '.docx': 'document_parser',
   '.doc': 'document_parser',
   '.xlsx': 'document_parser',

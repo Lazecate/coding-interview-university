@@ -13,15 +13,15 @@
 
 ### 1.1 项目定位
 
-**Utenon** 是一个 Agent 集群系统，旨在提供灵活、可扩展的 AI Agent 管理和编排能力。系统支持多种类型的 Agent、多模型 LLM 接入、工具执行和技能编排。
+**Utenon** 是一个 Agent 集群系统，旨在提供灵活、可扩展的 AI Agent 管理和编排能力。系统支持多种类型的 Agent、多模型 LLM 服务接入、自定义工具执行和技能编排等功能。
 
 ### 1.2 核心价值
 
 | 价值点 | 说明 |
 |--------|------|
-| **多模型支持** | 接入 OpenAI、Anthropic、Ollama、国内模型等多种 LLM |
-| **能力分层** | Chat/Tool/Skill 三层 Agent 能力，按需选择 |
-| **工具扩展** | 内置 9 种工具，支持 Python/Plugin 自定义扩展 |
+| **多模型支持** | 接入 OpenAI、Anthropic、本地部署Ollama服务、阿里云百炼、智谱、硅基流动等多种 LLM云服务厂商|
+| **能力分层** | Chat/Tool/Skill 三层的Agent 能力，可按需选择 |
+| **工具扩展** | 内置多种工具，支持 Python/Plugin 自定义扩展 |
 | **技能编排** | Workflow 可视化编辑，实现复杂任务自动化 |
 | **灵活交互** | 支持对话界面、API 调用、自动运行多种交互方式 |
 
@@ -46,7 +46,7 @@
 │                                                                             │
 │   前端层 (React 19 + Ant Design 6.x)                                        │
 │   ┌─────────────────────────────────────────────────────────────────────┐  │
-│   │   ChatPage │ AgentPage │ SkillPage │ ToolPage │ SettingsPage        │  │
+│   │   AgentPage │ SkillPage │ ToolPage │ SettingsPage                   │  │
 │   └─────────────────────────────────────────────────────────────────────┘  │
 │                                    ↕ HTTP/SSE                               │
 │   后端层 (Node.js 20 + Fastify 5.x)                                         │

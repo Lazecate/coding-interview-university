@@ -178,24 +178,31 @@ const SkillPage: React.FC = () => {
   const handleSubmit = async () => {
     const values = await form.validateFields();
     
+    // 区分创建模式和编辑模式
+    // 创建模式：使用默认值填充空字段
+    // 编辑模式：保留原有值，不使用默认值覆盖
+    
+    // 先确定 inputSchema 和 outputSchema
+    const inputSchema = editingSkill
+      ? (values.inputSchema || editingSkill.config?.inputSchema || defaultInputSchema)
+      : (values.inputSchema || defaultInputSchema);
+    const outputSchema = editingSkill
+      ? (values.outputSchema || editingSkill.config?.outputSchema || defaultOutputSchema)
+      : (values.outputSchema || defaultOutputSchema);
+    
     const input: CreateSkillInput = {
       name: values.name,
       version: values.version || '1.0.0',
       description: values.description,
       tags: values.tags,
-      inputSchema: values.inputSchema || defaultInputSchema,
-      outputSchema: values.outputSchema || defaultOutputSchema,
+      inputSchema,
+      outputSchema,
       workflows: workflows,
       defaultWorkflowId: defaultWorkflowId,
       returnDirect: values.returnDirect || false,
+      requiredTools: values.requiredTools || [],
+      requiredSkills: values.requiredSkills || [],
     };
-
-    if (values.requiredTools && values.requiredTools.length > 0) {
-      input.requiredTools = values.requiredTools;
-    }
-    if (values.requiredSkills && values.requiredSkills.length > 0) {
-      input.requiredSkills = values.requiredSkills;
-    }
 
     if (editingSkill) {
       updateMutation.mutate({ id: editingSkill.id, input });

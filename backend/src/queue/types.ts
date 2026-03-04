@@ -108,6 +108,12 @@ export interface NotifyBotTaskData {
     domain?: string;
     folderToken?: string;
   };
+  /** 目标 Agent 的 mention 配置 */
+  targetAgentMention?: {
+    enabled: boolean;
+    keywords: string[];
+    userOpenIds?: string[];
+  };
   /** 源会话 ID（可选） */
   sessionId?: string;
 }

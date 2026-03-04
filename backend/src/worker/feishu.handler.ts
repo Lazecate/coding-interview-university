@@ -11,6 +11,7 @@ import { TASK_PROCESSING_CONFIG } from '../queue/config.js';
 import { chatService } from '../services/chat.service.js';
 import { updateTaskStatus, addTask } from '../queue/task.queue.js';
 import { FeishuBridge, feishuMessageBridge } from '../connectors/feishu/bridge.js';
+import { parseWorkspace } from '../connectors/feishu/ws-client.js';
 import { prisma } from '../config/database.js';
 import type { FeishuBotConfig, FeishuMentionConfig } from '../connectors/feishu/types.js';
 
@@ -49,7 +50,7 @@ function buildMentionText(userOpenIds: string[]): string {
   if (!userOpenIds?.length) {
     return '';
   }
-  return userOpenIds.map(openId => `<at user_id=${openId}></at>`).join(' ');
+  return userOpenIds.map(openId => `<at id=${openId}></at>`).join(' ');
 }
 
 /**
@@ -582,7 +583,25 @@ export class FeishuMessageTaskHandler extends BaseTaskHandler<FeishuMessageTaskD
         console.log(`  - Agent 类型: ${targetAgent.type}`);
         console.log(`  - Agent 状态: ${targetAgent.status}`);
 
+        // 检查目标 Agent 是否有飞书配置
+        if (!targetAgent.feishuAppId || !targetAgent.feishuAppSecret) {
+          console.warn(`[FeishuMessageTaskHandler] ❌ 目标 Agent ${targetAgent.id} 没有飞书配置，跳过`);
+          console.warn(`  - feishuAppId: ${targetAgent.feishuAppId || '未配置'}`);
+          console.warn(`  - feishuAppSecret: ${targetAgent.feishuAppSecret ? '已配置' : '未配置'}`);
+          continue;
+        }
+
+        // 解析目标 Agent 的 workspace 配置
+        const workspace = targetAgent.feishuWorkspace || 'https://feishu.cn';
+        const { domain, folderToken } = parseWorkspace(workspace);
+        
+        console.log(`[FeishuMessageTaskHandler] 目标 Agent workspace 配置:`);
+        console.log(`  - workspace: ${workspace}`);
+        console.log(`  - domain: ${domain}`);
+        console.log(`  - folderToken: ${folderToken || '未配置'}`);
+
         // 创建通知机器人任务
+        // 注意：使用目标 Agent 的飞书配置，因为消息是以目标 Agent 的身份发送
         const taskData: NotifyBotTaskData = {
           taskType: 'notify_bot',
           targetAgentId: targetAgent.id,
@@ -592,11 +611,12 @@ export class FeishuMessageTaskHandler extends BaseTaskHandler<FeishuMessageTaskD
           receiveId,
           receiveIdType,
           feishuConfig: {
-            appId: feishuConfig.appId,
-            appSecret: feishuConfig.appSecret,
-            domain: feishuConfig.domain,
-            folderToken: feishuConfig.folderToken,
+            appId: targetAgent.feishuAppId,
+            appSecret: targetAgent.feishuAppSecret,
+            domain,
+            folderToken,
           },
+          targetAgentMention: (targetAgent as any).feishuMention || undefined,
           sessionId,
         };
 
@@ -700,15 +720,28 @@ export class NotifyBotTaskHandler extends BaseTaskHandler<NotifyBotTaskData> {
    * 将源 Agent 的响应作为输入，调用目标 Agent 进行处理
    */
   private async processNotifyBot(data: NotifyBotTaskData): Promise<TaskResult> {
-    const { targetAgentId, sourceAgentId, message, chatId, receiveId, receiveIdType, feishuConfig, sessionId } = data;
+    const { targetAgentId, sourceAgentId, message, chatId, receiveId, receiveIdType, feishuConfig, sessionId, targetAgentMention } = data;
 
     console.log(`[NotifyBotTaskHandler] 开始调用目标 Agent...`);
     console.log(`  - 目标 Agent ID: ${targetAgentId}`);
     console.log(`  - 源 Agent ID: ${sourceAgentId}`);
     console.log(`  - 输入消息长度: ${message.length}`);
+    console.log(`[NotifyBotTaskHandler] targetAgentMention:`, JSON.stringify(targetAgentMention, null, 2));
 
-    // 构造提示消息，告知目标 Agent 这是被通知来处理任务的
-    const notifyPrompt = `[系统通知] 你被 Agent ${sourceAgentId} 通知来处理以下任务：\n\n${message}`;
+    // 检测 mention 关键词（复用 FeishuMessageTaskHandler 的逻辑）
+    const mentionResult = detectMentionKeyword(message, targetAgentMention);
+    const processedMessage = mentionResult.cleanedMessage;
+    const hasUserMentions = targetAgentMention?.userOpenIds?.length;
+    const shouldMentionUsers = mentionResult.matched && hasUserMentions;
+    const mentionText = shouldMentionUsers 
+      ? buildMentionText(targetAgentMention!.userOpenIds || []) 
+      : '';
+
+    console.log(`[NotifyBotTaskHandler] mentionResult:`, mentionResult);
+    console.log(`[NotifyBotTaskHandler] shouldMentionUsers: ${shouldMentionUsers}, mentionText: "${mentionText}"`);
+
+    // 构造提示消息，使用清理后的消息
+    const notifyPrompt = `[系统通知] 你被 Agent ${sourceAgentId} 通知来处理以下任务：\n\n${processedMessage}`;
     console.log(`[NotifyBotTaskHandler] 构造的提示消息(前200字符): ${notifyPrompt.substring(0, 200)}...`);
 
     let fullResponse = '';
@@ -780,6 +813,31 @@ export class NotifyBotTaskHandler extends BaseTaskHandler<NotifyBotTaskData> {
           console.log(`  - docUrl: ${docUrl}`);
 
           const card = buildDocumentPreviewCard(docTitle, docUrl);
+          
+          // 如果需要 mention 用户，在卡片头部添加
+          let finalCard = card;
+          if (shouldMentionUsers && mentionText) {
+            console.log(`[NotifyBotTaskHandler] Adding user mention to document preview card: "${mentionText}"`);
+            const originalElements = card.elements as any[];
+            const firstElement = originalElements[0];
+            const mergedContent = `${mentionText}\n\n${firstElement?.text?.content || ''}`;
+            
+            finalCard = {
+              config: { wide_screen_mode: true },
+              header: card.header,
+              elements: [
+                {
+                  tag: 'div',
+                  text: {
+                    tag: 'lark_md',
+                    content: mergedContent,
+                  },
+                },
+                ...originalElements.slice(1),
+              ],
+            };
+          }
+          
           console.log(`[NotifyBotTaskHandler] 开始发送文档卡片到群聊 ${chatId}...`);
           
           await feishuMessageBridge.sendCard(
@@ -787,24 +845,33 @@ export class NotifyBotTaskHandler extends BaseTaskHandler<NotifyBotTaskData> {
             feishuConfig,
             receiveId,
             receiveIdType,
-            card
+            finalCard
           );
           
           console.log(`[NotifyBotTaskHandler] ✅ 文档卡片已发送`);
         } else {
           console.warn(`[NotifyBotTaskHandler] ⚠️ 文档创建失败，改为分段发送`);
           // 文档创建失败，分段发送
-          await this.sendFullResponse(targetAgentId, feishuConfig, receiveId, receiveIdType, fullResponse);
+          await this.sendFullResponse(targetAgentId, feishuConfig, receiveId, receiveIdType, fullResponse, shouldMentionUsers ? mentionText : undefined);
         }
       } else {
         console.log(`[NotifyBotTaskHandler] 响应较短，直接发送卡片...`);
-        // 短回复直接发送
+        // 短回复直接发送，支持 mention 用户
+        const cardWithMention = shouldMentionUsers
+          ? {
+              config: { wide_screen_mode: true },
+              elements: buildCardElementsWithMention(fullResponse, mentionText),
+            }
+          : JSON.parse(buildInteractiveCard(fullResponse));
+        
+        console.log(`[NotifyBotTaskHandler] Card elements:`, JSON.stringify(cardWithMention).slice(0, 500));
+        
         await feishuMessageBridge.sendCard(
           targetAgentId,
           feishuConfig,
           receiveId,
           receiveIdType,
-          JSON.parse(buildInteractiveCard(fullResponse))
+          cardWithMention
         );
         console.log(`[NotifyBotTaskHandler] ✅ 卡片已发送`);
       }
@@ -863,17 +930,25 @@ export class NotifyBotTaskHandler extends BaseTaskHandler<NotifyBotTaskData> {
     feishuConfig: FeishuBotConfig,
     receiveId: string,
     receiveIdType: 'open_id' | 'chat_id',
-    fullResponse: string
+    fullResponse: string,
+    mentionText?: string
   ): Promise<void> {
     const MAX_MESSAGE_LENGTH = 5000;
 
     if (fullResponse.length <= MAX_MESSAGE_LENGTH) {
+      const cardWithMention = mentionText
+        ? {
+            config: { wide_screen_mode: true },
+            elements: buildCardElementsWithMention(fullResponse, mentionText),
+          }
+        : JSON.parse(buildInteractiveCard(fullResponse));
+      
       await feishuMessageBridge.sendCard(
         agentId,
         feishuConfig,
         receiveId,
         receiveIdType,
-        JSON.parse(buildInteractiveCard(fullResponse))
+        cardWithMention
       );
     } else {
       const chunks: string[] = [];
@@ -886,12 +961,20 @@ export class NotifyBotTaskHandler extends BaseTaskHandler<NotifyBotTaskData> {
         const header = i === 0 ? '' : `（续 ${i + 1}/${chunks.length}）\n\n`;
         const content = header + chunk;
         
+        // 只在第一条消息添加 mention
+        const cardContent = (i === 0 && mentionText)
+          ? {
+              config: { wide_screen_mode: true },
+              elements: buildCardElementsWithMention(content, mentionText),
+            }
+          : JSON.parse(buildInteractiveCard(content));
+        
         await feishuMessageBridge.sendCard(
           agentId,
           feishuConfig,
           receiveId,
           receiveIdType,
-          JSON.parse(buildInteractiveCard(content))
+          cardContent
         );
       }
     }

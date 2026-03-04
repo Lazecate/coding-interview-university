@@ -529,7 +529,7 @@ export async function restartFeishuWSClient(agentId: string): Promise<void> {
  * - "https://domain.cn/folderToken" - 域名 + folder token
  * - "https://domain.cn/drive/folder/folderToken" - 完整文件夹 URL
  */
-function parseWorkspace(workspace: string): { domain: string; folderToken?: string } {
+export function parseWorkspace(workspace: string): { domain: string; folderToken?: string } {
   try {
     const url = new URL(workspace);
     const domain = `${url.protocol}//${url.host}`;

@@ -1,0 +1,13 @@
+{
+  "backupId": "bkp_20260304_193133",
+  "type": "full",
+  "strategy": "manual",
+  "database": "utenon",
+  "timestamp": "2026-03-04T11:31:33.322Z",
+  "fileSize": 409018,
+  "fileName": "utenon_full_manual_20260304_193133.sql.gz",
+  "filePath": "/Users/dorisdu/AIbasecamp/Utenon/backend/backups/full/utenon_full_manual_20260304_193133.sql.gz",
+  "status": "success",
+  "checksum": "sha256:cfdb60437ae603512618c280bfacd4ce8137006e5fc990a01e38701c9fb6637c",
+  "duration": 221
+}

@@ -137,6 +137,64 @@ export const llmProviderService = {
       data: { isDefault: true },
     });
   },
+
+  async fetchOllamaModels(baseUrl: string): Promise<{ models: string[]; embeddingModels: string[] }> {
+    try {
+      const response = await fetch(`${baseUrl}/api/tags`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+
+      const data = await response.json() as { models?: Array<{ name: string }> };
+      const allModels: string[] = data.models?.map((m: { name: string }) => m.name) || [];
+
+      const chatModels = allModels.filter((name: string) =>
+        !name.includes('embed') && !name.includes('nomic-embed')
+      );
+      const embedModels = allModels.filter((name: string) =>
+        name.includes('embed') || name.includes('nomic-embed') || name.includes('bge-')
+      );
+
+      return {
+        models: chatModels,
+        embeddingModels: embedModels,
+      };
+    } catch (error) {
+      throw new Error(`无法连接到 Ollama 服务: ${(error as Error).message}`);
+    }
+  },
+
+  async testOllamaConnection(baseUrl: string): Promise<{ success: boolean; version?: string; error?: string }> {
+    try {
+      const response = await fetch(`${baseUrl}/api/version`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      }
+
+      const data = await response.json() as { version?: string };
+      return {
+        success: true,
+        version: data.version || 'unknown',
+      };
+    } catch (error) {
+      return {
+        success: false,
+        error: `无法连接到 Ollama 服务: ${(error as Error).message}`,
+      };
+    }
+  },
 };
 
 export default llmProviderService;

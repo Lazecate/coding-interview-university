@@ -98,4 +98,41 @@ export async function llmProviderRoutes(app: FastifyInstance) {
       return reply.code(404).send({ error: 'LLM Provider not found' });
     }
   });
+
+  app.get('/api/llm-providers/ollama/models', async (request, reply) => {
+    const query = request.query as { baseUrl: string };
+
+    if (!query.baseUrl) {
+      return reply.code(400).send({ error: 'baseUrl is required' });
+    }
+
+    try {
+      const models = await llmProviderService.fetchOllamaModels(query.baseUrl);
+      return reply.send(models);
+    } catch (error) {
+      return reply.code(400).send({ error: (error as Error).message });
+    }
+  });
+
+  app.post('/api/llm-providers/test', async (request, reply) => {
+    const body = request.body as { type: string; baseUrl?: string; apiKey?: string };
+
+    if (!body.type) {
+      return reply.code(400).send({ error: 'type is required' });
+    }
+
+    try {
+      if (body.type === 'ollama') {
+        if (!body.baseUrl) {
+          return reply.code(400).send({ error: 'baseUrl is required for Ollama' });
+        }
+        const result = await llmProviderService.testOllamaConnection(body.baseUrl);
+        return reply.send(result);
+      } else {
+        return reply.send({ success: true, message: '配置有效' });
+      }
+    } catch (error) {
+      return reply.code(400).send({ error: (error as Error).message });
+    }
+  });
 }

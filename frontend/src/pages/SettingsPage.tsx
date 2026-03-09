@@ -192,22 +192,19 @@ const SettingsPage: React.FC = () => {
   const fetchOllamaModels = useCallback(async (baseUrl: string) => {
     setFetchModelsLoading(true);
     try {
-      const response = await fetch(`${baseUrl}/api/tags`);
-      const data = await response.json();
-      const allModels: string[] = data.models?.map((m: { name: string }) => m.name) || [];
+      const response = await httpClient.get<{ models: string[]; embeddingModels: string[] }>('/api/llm-providers/ollama/models', {
+        params: { baseUrl }
+      });
       
-      const chatModels = allModels.filter((name: string) => 
-        !name.includes('embed') && !name.includes('nomic-embed')
-      );
-      const embedModels = allModels.filter((name: string) => 
-        name.includes('embed') || name.includes('nomic-embed')
-      );
+      const chatModels = response.data.models || [];
+      const embedModels = response.data.embeddingModels || [];
       
       setOllamaModels(chatModels);
       setOllamaEmbeddingModels(embedModels);
       form.setFieldsValue({ models: chatModels });
       message.success(`获取到 ${chatModels.length} 个对话模型，${embedModels.length} 个嵌入模型`);
-    } catch {
+    } catch (error) {
+      console.error('Fetch Ollama models error:', error);
       message.error('无法连接到 Ollama 服务，请检查 Base URL');
     } finally {
       setFetchModelsLoading(false);
@@ -217,13 +214,11 @@ const SettingsPage: React.FC = () => {
   const fetchOllamaEmbeddingModels = useCallback(async (baseUrl: string) => {
     setFetchEmbeddingLoading(true);
     try {
-      const response = await fetch(`${baseUrl}/api/tags`);
-      const data = await response.json();
-      const allModels: string[] = data.models?.map((m: { name: string }) => m.name) || [];
+      const response = await httpClient.get<{ models: string[]; embeddingModels: string[] }>('/api/llm-providers/ollama/models', {
+        params: { baseUrl }
+      });
       
-      const embedModels = allModels.filter((name: string) => 
-        name.includes('embed') || name.includes('nomic-embed') || name.includes('bge-')
-      );
+      const embedModels = response.data.embeddingModels || [];
       
       setOllamaEmbeddingModels(embedModels);
       const currentEmbeddingModels = form.getFieldValue('embeddingModels') || [];
@@ -231,7 +226,8 @@ const SettingsPage: React.FC = () => {
         embeddingModels: [...new Set([...currentEmbeddingModels, ...embedModels])] 
       });
       message.success(`获取到 ${embedModels.length} 个嵌入模型`);
-    } catch {
+    } catch (error) {
+      console.error('Fetch Ollama embedding models error:', error);
       message.error('无法连接到 Ollama 服务，请检查 Base URL');
     } finally {
       setFetchEmbeddingLoading(false);
@@ -461,14 +457,22 @@ const SettingsPage: React.FC = () => {
     setTestLoading(provider.id);
     try {
       if (provider.type === 'ollama') {
-        const response = await fetch(`${provider.baseUrl}/api/version`);
-        const data = await response.json();
-        message.success(`${provider.name} 连接成功 (版本: ${data.version || 'unknown'})`);
+        const response = await httpClient.post<{ success: boolean; version?: string; error?: string; message?: string }>('/api/llm-providers/test', {
+          type: provider.type,
+          baseUrl: provider.baseUrl,
+        });
+        
+        if (response.data.success) {
+          message.success(`${provider.name} 连接成功 (版本: ${response.data.version || 'unknown'})`);
+        } else {
+          message.error(`${provider.name} 连接失败: ${response.data.error}`);
+        }
       } else {
         await new Promise((resolve) => setTimeout(resolve, 500));
         message.success(`${provider.name} 配置有效`);
       }
-    } catch {
+    } catch (error) {
+      console.error('Test provider error:', error);
       message.error(`${provider.name} 连接失败`);
     } finally {
       setTestLoading(null);

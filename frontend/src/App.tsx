@@ -10,6 +10,7 @@ import { AgentViewPage } from './pages/AgentViewPage';
 import { ToolCreatorPage } from './pages/ToolCreatorPage';
 import { ToolDetailPage } from './pages/ToolDetailPage';
 import { ToolTestPage } from './pages/ToolTestPage';
+import KnowledgePage from './pages/KnowledgePage';
 
 const App: React.FC = () => {
   return (
@@ -23,6 +24,7 @@ const App: React.FC = () => {
         <Route path="/tools/:id" element={<ToolDetailPage />} />
         <Route path="/tools/:id/test" element={<ToolTestPage />} />
         <Route path="/skills" element={<SkillPage />} />
+        <Route path="/knowledge" element={<KnowledgePage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Routes>
     </Container>

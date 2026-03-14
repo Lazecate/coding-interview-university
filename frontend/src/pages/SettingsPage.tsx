@@ -30,6 +30,7 @@ import {
   SyncOutlined,
 } from '@ant-design/icons';
 import httpClient from '../api/client';
+import GlobalMemoryPanel from '../components/settings/GlobalMemoryPanel';
 
 const { Text, Title } = Typography;
 const { Password } = Input;
@@ -966,7 +967,7 @@ const SettingsPage: React.FC = () => {
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto' }}>
       <Title level={4} style={{ marginBottom: 16 }}>
-        LLM 服务设置
+        系统设置
       </Title>
 
       <Tabs
@@ -992,6 +993,11 @@ const SettingsPage: React.FC = () => {
                 />
               </Card>
             ),
+          },
+          {
+            key: 'memory',
+            label: '全局记忆',
+            children: <GlobalMemoryPanel />,
           },
           {
             key: 'global',

@@ -193,6 +193,56 @@ model LLMProvider {
   @@map("llm_providers")
 }
 
+model KnowledgeBase {
+  id          String              @id @default(cuid())
+  name        String              @unique
+  description String?
+  config      Json?               // { chunkSize, overlap, embeddingModel }
+  status      String              @default("active")
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  documents   KnowledgeDocument[]
+
+  @@map("knowledge_bases")
+}
+
+model KnowledgeDocument {
+  id              String        @id @default(cuid())
+  knowledgeBaseId String
+  filename        String
+  filepath        String?
+  fileSize        Int
+  mimeType        String?
+  chunkCount      Int           @default(0)
+  status          String        @default("pending")  // pending | processing | ready | failed
+  error           String?
+  metadata        Json?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+
+  @@index([knowledgeBaseId])
+  @@index([status])
+  @@map("knowledge_documents")
+}
+
+model GlobalMemory {
+  id        String   @id @default(cuid())
+  name      String
+  category  String               // rules | brand | organization | custom
+  content   String
+  scope     String   @default("global")  // global | group
+  agentIds  Json?                // scope=group 时，指定哪些 Agent 可见
+  priority  Int      @default(0)
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([scope])
+  @@index([enabled])
+  @@map("global_memories")
+}
+
 model SystemConfig {
   key       String   @id
   value     Json

@@ -22,6 +22,7 @@ import {
   Modal,
   Checkbox,
   Divider,
+  Switch,
 } from 'antd';
 import {
   PlusOutlined,
@@ -33,7 +34,7 @@ import {
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { agentApi, toolApi, skillApi } from '../api';
+import { agentApi, toolApi, skillApi, knowledgeApi } from '../api';
 import httpClient from '../api/client';
 import { MarkdownEditor } from '../components/ui/MarkdownEditor';
 import type {
@@ -74,10 +75,16 @@ const defaultConfig: AgentConfig = {
     type: 'chat',
     allowedSkills: [],
     allowedTools: [],
+    allowedKnowledgeBases: [],
   },
   memory: {
     type: 'short_term',
     maxHistory: 20,
+    longTerm: {
+      enabled: false,
+      topK: 5,
+      threshold: 0.7,
+    },
   },
   systemPrompt: '',
   ui: {
@@ -134,6 +141,12 @@ const AgentPage: React.FC = () => {
       const response = await skillApi.list();
       return response.data.items;
     },
+    refetchOnMount: 'always',
+  });
+
+  const { data: knowledgeBases } = useQuery({
+    queryKey: ['knowledge-bases'],
+    queryFn: () => knowledgeApi.listBases(),
     refetchOnMount: 'always',
   });
 
@@ -220,10 +233,16 @@ const AgentPage: React.FC = () => {
           type: 'chat',
           allowedSkills: [],
           allowedTools: [],
+          allowedKnowledgeBases: [],
         },
         memory: {
           type: 'short_term',
           maxHistory: 20,
+          longTerm: {
+            enabled: false,
+            topK: 5,
+            threshold: 0.7,
+          },
         },
         systemPrompt: '',
         ui: defaultConfig.ui,
@@ -316,12 +335,15 @@ const AgentPage: React.FC = () => {
         : existingConfig?.model || defaultConfig.model,
       capabilities: {
         type: values.type,
-        allowedSkills: values.config?.capabilities?.allowedSkills !== undefined 
-          ? values.config.capabilities.allowedSkills 
+        allowedSkills: values.config?.capabilities?.allowedSkills !== undefined
+          ? values.config.capabilities.allowedSkills
           : existingConfig?.capabilities?.allowedSkills ?? [],
-        allowedTools: values.config?.capabilities?.allowedTools !== undefined 
-          ? values.config.capabilities.allowedTools 
+        allowedTools: values.config?.capabilities?.allowedTools !== undefined
+          ? values.config.capabilities.allowedTools
           : existingConfig?.capabilities?.allowedTools ?? [],
+        allowedKnowledgeBases: values.config?.capabilities?.allowedKnowledgeBases !== undefined
+          ? values.config.capabilities.allowedKnowledgeBases
+          : existingConfig?.capabilities?.allowedKnowledgeBases ?? [],
       },
       memory: values.config?.memory ?? existingConfig?.memory ?? defaultConfig.memory,
       systemPrompt: values.config?.systemPrompt ?? existingConfig?.systemPrompt ?? '',
@@ -721,6 +743,21 @@ const AgentPage: React.FC = () => {
               disabled={editingAgent?.isSystem}
             />
           </Form.Item>
+          <Form.Item
+            name={['config', 'capabilities', 'allowedKnowledgeBases']}
+            label="允许查询的知识库"
+            tooltip="Agent 可通过 search_knowledge_base 工具查询这些知识库"
+          >
+            <Select
+              mode="multiple"
+              placeholder="选择允许查询的知识库"
+              options={knowledgeBases?.map((kb: { id: string; name: string; description?: string }) => ({
+                label: kb.name,
+                value: kb.id,
+              }))}
+              disabled={editingAgent?.isSystem}
+            />
+          </Form.Item>
         </Space>
       ),
     },
@@ -745,16 +782,46 @@ const AgentPage: React.FC = () => {
               prev.config?.memory?.type !== curr.config?.memory?.type
             }
           >
-            {({ getFieldValue }) =>
-              getFieldValue(['config', 'memory', 'type']) !== 'none' && (
-                <Form.Item
-                  name={['config', 'memory', 'maxHistory']}
-                  label="最大历史消息数"
-                >
-                  <InputNumber min={1} max={100} style={{ width: '100%' }} disabled={editingAgent?.isSystem} />
-                </Form.Item>
-              )
-            }
+            {({ getFieldValue }) => {
+              const memoryType = getFieldValue(['config', 'memory', 'type']);
+              if (memoryType === 'none') return null;
+              return (
+                <>
+                  <Form.Item
+                    name={['config', 'memory', 'maxHistory']}
+                    label="短期记忆：最大历史消息数"
+                  >
+                    <InputNumber min={1} max={100} style={{ width: '100%' }} disabled={editingAgent?.isSystem} />
+                  </Form.Item>
+                  {memoryType === 'long_term' && (
+                    <>
+                      <Form.Item
+                        name={['config', 'memory', 'longTerm', 'enabled']}
+                        label="启用向量化长期记忆"
+                        valuePropName="checked"
+                        tooltip="对话结束后自动将历史对话压缩为摘要并向量化存储，下次对话时检索相关记忆注入 context"
+                      >
+                        <Switch disabled={editingAgent?.isSystem} />
+                      </Form.Item>
+                      <Form.Item
+                        name={['config', 'memory', 'longTerm', 'topK']}
+                        label="长期记忆检索数量"
+                        tooltip="每次对话检索最相关的 N 条历史记忆"
+                      >
+                        <InputNumber min={1} max={20} defaultValue={5} style={{ width: '100%' }} disabled={editingAgent?.isSystem} />
+                      </Form.Item>
+                      <Form.Item
+                        name={['config', 'memory', 'longTerm', 'threshold']}
+                        label="长期记忆相似度阈值"
+                        tooltip="只返回相似度高于此值的记忆（0-1，越高越严格）"
+                      >
+                        <InputNumber min={0} max={1} step={0.05} defaultValue={0.7} style={{ width: '100%' }} disabled={editingAgent?.isSystem} />
+                      </Form.Item>
+                    </>
+                  )}
+                </>
+              );
+            }}
           </Form.Item>
         </Space>
       ),

@@ -9,6 +9,7 @@ import {
   ToolOutlined,
   ThunderboltOutlined,
   SettingOutlined,
+  DatabaseOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '../../stores';
@@ -30,6 +31,11 @@ const menuItems = [
     key: '/skills',
     icon: <ThunderboltOutlined />,
     label: '技能管理',
+  },
+  {
+    key: '/knowledge',
+    icon: <DatabaseOutlined />,
+    label: '知识库',
   },
   {
     key: '/settings',

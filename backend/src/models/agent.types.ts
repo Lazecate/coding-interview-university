@@ -34,6 +34,7 @@ export interface AgentCapabilities {
   type: AgentType;
   allowedSkills?: string[];
   allowedTools?: string[];
+  allowedKnowledgeBases?: string[];
 }
 
 /**
@@ -42,6 +43,11 @@ export interface AgentCapabilities {
 export interface AgentMemoryConfig {
   type: 'short_term' | 'long_term' | 'none';
   maxHistory?: number;
+  longTerm?: {
+    enabled: boolean;
+    topK?: number;
+    threshold?: number;
+  };
 }
 
 /**

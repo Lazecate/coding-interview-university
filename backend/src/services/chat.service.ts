@@ -9,6 +9,10 @@ import { toolService } from './tool.service.js';
 import { skillService } from './skill.service.js';
 import { skillExecutor } from '../executors/skill/skill.executor.js';
 import { setAgentContext, clearAgentContext } from '../connectors/feishu/context.js';
+import { globalMemoryService } from './global-memory.service.js';
+import { addMemoryTask } from '../queue/memory.queue.js';
+import { embed as embedText } from '../embedding/embedding.service.js';
+import { vectorStore } from '../embedding/vector-store.js';
 import type { ChatRequest, ChatResponse, AgentConfig } from '../models/agent.types.js';
 import type { ToolDefinition, ToolCall } from '../llm/types.js';
 import type { ExecutionEvent } from '../models/skill.types.js';
@@ -105,7 +109,7 @@ export class ChatService {
     });
     console.log('[ChatService] User message saved to session:', session.id);
 
-    const messages = await this.buildMessages(session.id, session.conversationId, config, request.message, request.files);
+    const messages = await this.buildMessages(session.id, session.conversationId, config, request.message, request.files, agentId);
     console.log('[ChatService] Built messages:', messages.length);
 
     // 获取工具定义
@@ -191,7 +195,7 @@ export class ChatService {
       content: request.message,
     });
 
-    const messages = await this.buildMessages(session.id, session.conversationId, config, request.message, request.files);
+    const messages = await this.buildMessages(session.id, session.conversationId, config, request.message, request.files, agentId);
 
     let fullContent = '';
     let fullReasoning = '';
@@ -377,6 +381,19 @@ export class ChatService {
       console.error('[ChatService] Stream error:', error);
       throw error;
     } finally {
+      // 异步触发长期记忆任务（不阻塞）
+      if (config.memory?.longTerm?.enabled && fullContent) {
+        const recentMessages = messages.slice(-20).map(m => ({
+          role: m.role,
+          content: m.content,
+        }));
+        addMemoryTask({
+          agentId,
+          sessionId: session.id,
+          messages: recentMessages,
+        }).catch(err => console.error('[ChatService] Failed to queue memory task:', err));
+      }
+
       clearAgentContext();
     }
   }
@@ -386,7 +403,8 @@ export class ChatService {
     conversationId: string | null,
     config: AgentConfig,
     currentMessage: string,
-    files?: Array<{ name: string; path: string }>
+    files?: Array<{ name: string; path: string }>,
+    agentId?: string,
   ): Promise<{ role: 'system' | 'user' | 'assistant'; content: string; toolCalls?: ToolCall[]; toolCallId?: string }[]> {
     const messages: { role: 'system' | 'user' | 'assistant'; content: string; toolCalls?: ToolCall[]; toolCallId?: string }[] = [];
 
@@ -407,6 +425,49 @@ export class ChatService {
         role: 'system',
         content: this.cleanMessageContent(config.systemPrompt),
       });
+    }
+
+    // 注入全局记忆（规则、品牌资产等，始终加载）
+    try {
+      const memories = await globalMemoryService.getForAgent(agentId || '');
+      if (memories.length > 0) {
+        const memoryContent = memories
+          .map((m: { name: string; content: string }) => `## ${m.name}\n${m.content}`)
+          .join('\n\n');
+        messages.push({
+          role: 'system',
+          content: `以下是你必须遵循的规则和参考信息：\n\n${memoryContent}`,
+        });
+      }
+    } catch {
+      // 全局记忆加载失败不影响对话
+    }
+
+    // 注入 Agent 长期记忆（历史对话向量化检索）
+    if (config.memory?.longTerm?.enabled && agentId) {
+      try {
+        const queryVector = await embedText([currentMessage]);
+        const relevantMemories = await vectorStore.search({
+          agentId,
+          sourceType: 'conversation',
+          embedding: queryVector[0],
+          topK: config.memory.longTerm.topK || 5,
+          threshold: config.memory.longTerm.threshold || 0.7,
+        });
+
+        if (relevantMemories.length > 0) {
+          const memoryText = relevantMemories
+            .map((m: { createdAt: Date; content: string }) =>
+              `[${new Date(m.createdAt).toLocaleDateString()}] ${m.content}`)
+            .join('\n');
+          messages.push({
+            role: 'system',
+            content: `以下是你与该用户的相关历史记忆：\n${memoryText}`,
+          });
+        }
+      } catch {
+        // 长期记忆检索失败不影响对话
+      }
     }
 
     // 添加文件上下文信息

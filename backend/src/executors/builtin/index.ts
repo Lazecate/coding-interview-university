@@ -10,6 +10,8 @@ import { httpRequest } from './http_request.js';
 import { webScraper } from './web_scraper.js';
 import { feishuSendMessage, feishuSendCard, feishuCreateDocument, feishuReadDocument } from './feishu/index.js';
 import { textToImage } from './text_to_image.js';
+import { executeSearchKnowledgeBase } from './search_knowledge_base.js';
+import { delegateToAgent, delegateParallel } from './delegate.js';
 
 /**
  * 内置工具定义
@@ -675,6 +677,142 @@ const builtinTools: Array<{ definition: ToolDefinition; func: any }> = [
       },
     },
     func: textToImage,
+  },
+  {
+    definition: {
+      id: 'search_knowledge_base',
+      name: 'search_knowledge_base',
+      version: '1.0.0',
+      description: '在知识库中检索相关信息。当用户的问题可能需要参考文档、规范或历史资料时使用。',
+      category: 'data',
+      tags: ['knowledge', 'search', 'rag', 'retrieval'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: '检索关键词或问题',
+          },
+          knowledgeBaseId: {
+            type: 'string',
+            description: '指定知识库 ID（可选，不指定则搜索所有可用知识库）',
+          },
+          topK: {
+            type: 'number',
+            description: '返回结果数量，默认 5',
+          },
+        },
+        required: ['query'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          results: { type: 'array' },
+          totalFound: { type: 'number' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'search_knowledge_base',
+        timeout: 30,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: executeSearchKnowledgeBase,
+  },
+  {
+    definition: {
+      id: 'delegate_to_agent',
+      name: 'delegate_to_agent',
+      version: '1.0.0',
+      description: '将子任务分派给指定的 Agent 执行。适用于当前任务需要其他专业 Agent 协助的场景。主 Agent 负责拆解任务、分派执行、汇总结果。',
+      category: 'system',
+      tags: ['agent', 'delegate', 'collaboration'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          agentName: {
+            type: 'string',
+            description: '目标 Agent 的名称',
+          },
+          task: {
+            type: 'string',
+            description: '要分派的具体任务描述',
+          },
+        },
+        required: ['agentName', 'task'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          agentName: { type: 'string' },
+          response: { type: 'string' },
+          usage: { type: 'object' },
+          error: { type: 'string' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'delegate_to_agent',
+        timeout: 120,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: delegateToAgent,
+  },
+  {
+    definition: {
+      id: 'delegate_parallel',
+      name: 'delegate_parallel',
+      version: '1.0.0',
+      description: '并行将多个子任务分派给不同 Agent 执行。所有任务同时开始，等待全部完成后返回结果。',
+      category: 'system',
+      tags: ['agent', 'delegate', 'parallel', 'collaboration'],
+      inputSchema: {
+        type: 'object',
+        properties: {
+          tasks: {
+            type: 'array',
+            description: '子任务列表',
+            items: {
+              type: 'object',
+              properties: {
+                agentName: { type: 'string', description: '目标 Agent 名称' },
+                task: { type: 'string', description: '任务描述' },
+              },
+              required: ['agentName', 'task'],
+            },
+          },
+        },
+        required: ['tasks'],
+      },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          results: { type: 'array' },
+        },
+      },
+      execution: {
+        type: 'builtin',
+        entrypoint: 'delegate_parallel',
+        timeout: 300,
+      },
+      permissions: {
+        network: true,
+        filesystem: [],
+        envVars: [],
+      },
+    },
+    func: delegateParallel,
   },
 ];
 

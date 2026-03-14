@@ -28,9 +28,10 @@ export async function backupRoutes(app: FastifyInstance) {
     }
 
     const body = request.body as { strategy?: string } | undefined;
-    const strategy = body?.strategy || 'manual';
+    const validStrategies = ['manual', 'scheduled', 'pre-deploy'];
+    const strategy = body?.strategy && validStrategies.includes(body.strategy) ? body.strategy : 'manual';
 
-    console.log(`[BackupAPI] 收到手动备份请求，策略: ${strategy}`);
+    app.log.info(`[BackupAPI] Manual backup requested, strategy: ${strategy}`);
 
     // 执行备份
     const result = await backupExecutor.executeFullBackup(strategy as any);
@@ -66,12 +67,22 @@ export async function backupRoutes(app: FastifyInstance) {
       offset?: string;
     };
 
+    const limit = query.limit ? parseInt(query.limit, 10) : 20;
+    const offset = query.offset ? parseInt(query.offset, 10) : 0;
+
+    if (isNaN(limit) || limit < 1 || limit > 100) {
+      return reply.code(400).send({ error: 'Invalid limit (1-100)' });
+    }
+    if (isNaN(offset) || offset < 0) {
+      return reply.code(400).send({ error: 'Invalid offset' });
+    }
+
     const result = await backupStorage.listMetadata({
-      type: query.type as any,
-      strategy: query.strategy as any,
-      status: query.status as any,
-      limit: query.limit ? parseInt(query.limit, 10) : 20,
-      offset: query.offset ? parseInt(query.offset, 10) : 0,
+      type: query.type,
+      strategy: query.strategy,
+      status: query.status,
+      limit,
+      offset,
     });
 
     return reply.send({

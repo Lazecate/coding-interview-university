@@ -1,5 +1,7 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
 import staticPlugin from '@fastify/static';
 import { agentRoutes } from './api/routes/agent.js';
 import { sessionRoutes } from './api/routes/session.js';
@@ -27,7 +29,20 @@ export async function createApp() {
   });
 
   await app.register(cors, {
-    origin: true,
+    origin: process.env.CORS_ORIGIN
+      ? process.env.CORS_ORIGIN.split(',')
+      : true,
+  });
+
+  // Security headers
+  await app.register(helmet, {
+    contentSecurityPolicy: false, // Let frontend handle CSP
+  });
+
+  // Rate limiting
+  await app.register(rateLimit, {
+    max: parseInt(process.env.RATE_LIMIT_MAX || '100', 10),
+    timeWindow: process.env.RATE_LIMIT_WINDOW || '1 minute',
   });
 
   // 确保上传目录存在

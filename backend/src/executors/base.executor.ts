@@ -47,17 +47,27 @@ export abstract class BaseExecutor {
     return new Promise((resolve, reject) => {
       const proc = spawn(command, args, {
         timeout: timeout * 1000,
+        env: {
+          ...process.env,
+          PATH: process.env.PATH,
+        },
+        cwd: '/tmp',
       });
 
       let stdout = '';
       let stderr = '';
+      const MAX_OUTPUT = 10 * 1024 * 1024; // 10MB max output
 
       proc.stdout.on('data', (data) => {
-        stdout += data.toString();
+        if (stdout.length < MAX_OUTPUT) {
+          stdout += data.toString();
+        }
       });
 
       proc.stderr.on('data', (data) => {
-        stderr += data.toString();
+        if (stderr.length < MAX_OUTPUT) {
+          stderr += data.toString();
+        }
       });
 
       proc.on('error', (err) => {

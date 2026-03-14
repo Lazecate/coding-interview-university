@@ -4,6 +4,14 @@ import { chatService } from '../../services/chat.service.js';
 import { addChatTask, getTaskStatus, getAgentTaskStats, TASK_PRIORITY } from '../../queue/task.queue.js';
 import type { CreateAgentRequest, UpdateAgentRequest, ChatRequest } from '../../models/agent.types.js';
 
+const VALID_AGENT_TYPES = ['chat', 'tool', 'skill', 'system_agent'] as const;
+const VALID_AGENT_STATUSES = ['created', 'active', 'suspended', 'terminated'] as const;
+
+function sanitizeError(error: unknown): string {
+  if (process.env.NODE_ENV === 'production') return 'Internal server error';
+  return error instanceof Error ? error.message : 'Unknown error';
+}
+
 /**
  * 注册 Agent API 路由
  */
@@ -28,12 +36,21 @@ export async function agentRoutes(app: FastifyInstance) {
       take?: string;
     };
 
-    const result = await agentService.list({
-      type: query.type as any,
-      status: query.status as any,
-      skip: query.skip ? parseInt(query.skip, 10) : undefined,
-      take: query.take ? parseInt(query.take, 10) : undefined,
-    });
+    const type = query.type && VALID_AGENT_TYPES.includes(query.type as typeof VALID_AGENT_TYPES[number])
+      ? query.type as typeof VALID_AGENT_TYPES[number] : undefined;
+    const status = query.status && VALID_AGENT_STATUSES.includes(query.status as typeof VALID_AGENT_STATUSES[number])
+      ? query.status as typeof VALID_AGENT_STATUSES[number] : undefined;
+    const skip = query.skip ? parseInt(query.skip, 10) : undefined;
+    const take = query.take ? parseInt(query.take, 10) : undefined;
+
+    if (skip !== undefined && (isNaN(skip) || skip < 0)) {
+      return reply.code(400).send({ error: 'Invalid skip parameter' });
+    }
+    if (take !== undefined && (isNaN(take) || take < 1)) {
+      return reply.code(400).send({ error: 'Invalid take parameter' });
+    }
+
+    const result = await agentService.list({ type, status, skip, take });
 
     return reply.send(result);
   });
@@ -92,8 +109,7 @@ export async function agentRoutes(app: FastifyInstance) {
       const response = await chatService.chat(params.id, body);
       return reply.send(response);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      return reply.code(400).send({ error: message });
+      return reply.code(400).send({ error: sanitizeError(error) });
     }
   });
 
@@ -115,8 +131,7 @@ export async function agentRoutes(app: FastifyInstance) {
       }
       reply.raw.end();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      reply.raw.write(`data: ${JSON.stringify({ error: message })}\n\n`);
+      reply.raw.write(`data: ${JSON.stringify({ error: sanitizeError(error) })}\n\n`);
       reply.raw.end();
     }
   });
@@ -150,8 +165,7 @@ export async function agentRoutes(app: FastifyInstance) {
         message: 'Task submitted successfully',
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      return reply.code(400).send({ error: message });
+      return reply.code(400).send({ error: sanitizeError(error) });
     }
   });
 
@@ -168,8 +182,7 @@ export async function agentRoutes(app: FastifyInstance) {
       }
       return reply.send(status.dbTask);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      return reply.code(400).send({ error: message });
+      return reply.code(400).send({ error: sanitizeError(error) });
     }
   });
 
@@ -183,8 +196,7 @@ export async function agentRoutes(app: FastifyInstance) {
       const stats = await getAgentTaskStats(params.id);
       return reply.send(stats);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      return reply.code(400).send({ error: message });
+      return reply.code(400).send({ error: sanitizeError(error) });
     }
   });
 }

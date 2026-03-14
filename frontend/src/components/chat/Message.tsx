@@ -571,6 +571,8 @@ const renderInline = (text: string): React.ReactNode => {
           const imgSrc = earliestMatch.content[1];
           const imgAlt = earliestMatch.content[0] || '图片';
           const isBase64 = imgSrc.startsWith('data:image/');
+          const isSafeUrl = imgSrc.startsWith('http://') || imgSrc.startsWith('https://') || isBase64 || imgSrc.startsWith('/');
+          if (!isSafeUrl) break;
           parts.push(
             <img
               key={key++}
@@ -836,7 +838,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         {/* 渲染提取的图片 */}
         {images.length > 0 && (
           <div style={{ marginTop: 8 }}>
-            {images.map((img, index) => (
+            {images.filter((img) => img.src.startsWith('http://') || img.src.startsWith('https://') || img.src.startsWith('data:image/') || img.src.startsWith('/')).map((img, index) => (
               <img
                 key={index}
                 src={img.src}

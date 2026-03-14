@@ -13,7 +13,11 @@ const globalForRedis = globalThis as unknown as {
  * 获取 Redis URL
  */
 function getRedisUrl(): string {
-  return process.env.REDIS_URL || 'redis://localhost:6379';
+  if (process.env.REDIS_URL) return process.env.REDIS_URL;
+  const password = process.env.REDIS_PASSWORD;
+  const host = process.env.REDIS_HOST || 'localhost';
+  const port = process.env.REDIS_PORT || '6379';
+  return password ? `redis://:${password}@${host}:${port}` : `redis://${host}:${port}`;
 }
 
 /**

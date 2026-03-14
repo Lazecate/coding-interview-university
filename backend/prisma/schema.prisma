@@ -8,7 +8,7 @@ datasource db {
 
 model Agent {
   id               String         @id @default(cuid())
-  name             String
+  name             String         @unique
   type             String
   description      String?
   config           Json
@@ -25,6 +25,9 @@ model Agent {
   sessions         Session[]
   tasks            Task[]
 
+  @@index([type])
+  @@index([status])
+  @@index([feishuAppId])
   @@map("agents")
 }
 
@@ -38,12 +41,14 @@ model Conversation {
   agent     Agent     @relation(fields: [agentId], references: [id])
   sessions  Session[]
 
+  @@index([agentId])
+  @@index([status])
   @@map("conversations")
 }
 
 model Skill {
   id          String      @id @default(cuid())
-  name        String
+  name        String      @unique
   version     String      @default("1.0.0")
   description String?
   config      Json
@@ -52,12 +57,13 @@ model Skill {
   updatedAt   DateTime    @updatedAt
   executions  Execution[]
 
+  @@index([status])
   @@map("skills")
 }
 
 model Tool {
   id          String      @id @default(cuid())
-  name        String
+  name        String      @unique
   version     String      @default("1.0.0")
   description String?
   category    String
@@ -68,6 +74,8 @@ model Tool {
   code        String?
   executions  Execution[]
 
+  @@index([category])
+  @@index([status])
   @@map("tools")
 }
 
@@ -85,6 +93,9 @@ model Session {
   conversation   Conversation @relation(fields: [conversationId], references: [id])
   tasks          Task[]
 
+  @@index([agentId])
+  @@index([conversationId])
+  @@index([status])
   @@map("sessions")
 }
 
@@ -97,6 +108,8 @@ model Message {
   createdAt DateTime @default(now())
   session   Session  @relation(fields: [sessionId], references: [id])
 
+  @@index([sessionId])
+  @@index([createdAt])
   @@map("messages")
 }
 
@@ -121,6 +134,10 @@ model Execution {
   task      Task?     @relation(fields: [taskId], references: [id])
   tool      Tool?     @relation(fields: [toolId], references: [id])
 
+  @@index([agentId])
+  @@index([sessionId])
+  @@index([status])
+  @@index([createdAt])
   @@map("executions")
 }
 
@@ -155,7 +172,7 @@ model Task {
 
 model LLMProvider {
   id                    String   @id @default(cuid())
-  name                  String
+  name                  String   @unique
   type                  String
   baseUrl               String
   apiKey                String?

@@ -24,6 +24,13 @@ export async function llmProviderRoutes(app: FastifyInstance) {
   app.post('/api/llm-providers', async (request, reply) => {
     const body = request.body as Record<string, unknown>;
 
+    if (!body.name || typeof body.name !== 'string') {
+      return reply.code(400).send({ error: 'name is required and must be a string' });
+    }
+    if (!body.type || typeof body.type !== 'string') {
+      return reply.code(400).send({ error: 'type is required and must be a string' });
+    }
+
     try {
       const provider = await llmProviderService.create({
         name: body.name as string,
@@ -45,7 +52,7 @@ export async function llmProviderRoutes(app: FastifyInstance) {
 
       return reply.code(201).send(provider);
     } catch (error) {
-      return reply.code(400).send({ error: (error as Error).message });
+      return reply.code(400).send({ error: process.env.NODE_ENV === 'production' ? 'Internal server error' : (error as Error).message });
     }
   });
 
@@ -73,7 +80,7 @@ export async function llmProviderRoutes(app: FastifyInstance) {
 
       return reply.send(provider);
     } catch (error) {
-      return reply.code(400).send({ error: (error as Error).message });
+      return reply.code(400).send({ error: process.env.NODE_ENV === 'production' ? 'Internal server error' : (error as Error).message });
     }
   });
 
@@ -110,7 +117,7 @@ export async function llmProviderRoutes(app: FastifyInstance) {
       const models = await llmProviderService.fetchOllamaModels(query.baseUrl);
       return reply.send(models);
     } catch (error) {
-      return reply.code(400).send({ error: (error as Error).message });
+      return reply.code(400).send({ error: process.env.NODE_ENV === 'production' ? 'Internal server error' : (error as Error).message });
     }
   });
 
@@ -132,7 +139,7 @@ export async function llmProviderRoutes(app: FastifyInstance) {
         return reply.send({ success: true, message: '配置有效' });
       }
     } catch (error) {
-      return reply.code(400).send({ error: (error as Error).message });
+      return reply.code(400).send({ error: process.env.NODE_ENV === 'production' ? 'Internal server error' : (error as Error).message });
     }
   });
 }

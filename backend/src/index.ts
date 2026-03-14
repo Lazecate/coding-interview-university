@@ -2,6 +2,8 @@ import 'dotenv/config';
 import { createApp } from './app.js';
 import { startAllFeishuWSClients } from './connectors/feishu/index.js';
 import { startWorker } from './worker/index.js';
+import { startMemoryWorker } from './worker/memory.worker.js';
+import { startKnowledgeWorker } from './worker/knowledge.worker.js';
 
 /**
  * 应用入口
@@ -21,7 +23,9 @@ async function main() {
     if (process.env.ENABLE_WORKER !== 'false') {
       const concurrency = parseInt(process.env.WORKER_CONCURRENCY || '1', 10);
       startWorker(concurrency);
-      console.log(`👷 Worker started with concurrency: ${concurrency}`);
+      startMemoryWorker();
+      startKnowledgeWorker();
+      console.log(`👷 Workers started (main + memory + knowledge)`);
     }
   } catch (err) {
     app.log.error(err);

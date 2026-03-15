@@ -388,6 +388,9 @@ const AgentPage: React.FC = () => {
       updateMutation.mutate({ id: editingAgent.id, input });
     } else {
       (input as CreateAgentInput).type = values.type;
+      if (values.status) {
+        (input as CreateAgentInput).status = values.status;
+      }
       createMutation.mutate(input as CreateAgentInput);
     }
   };
@@ -604,7 +607,18 @@ const AgentPage: React.FC = () => {
               >
                 <Select
                   placeholder="请选择 LLM 服务提供商"
-                  onChange={() => setHasModelTabChanges(true)}
+                  onChange={(value) => {
+                    setSelectedProviderId(value);
+                    const provider = activeProviders.find(p => p.id === value);
+                    form.setFieldsValue({
+                      config: {
+                        model: {
+                          modelId: provider?.defaultModel || provider?.models?.[0] || '',
+                        },
+                      },
+                    });
+                    setHasModelTabChanges(true);
+                  }}
                 >
                   {activeProviders.map(p => (
                     <Select.Option key={p.id} value={p.id}>

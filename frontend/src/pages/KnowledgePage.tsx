@@ -17,11 +17,11 @@ import {
   Typography,
   Drawer,
   List,
-  Progress,
 } from 'antd';
 import {
   PlusOutlined,
   DeleteOutlined,
+  EditOutlined,
   UploadOutlined,
   SearchOutlined,
   DatabaseOutlined,
@@ -124,12 +124,14 @@ const KnowledgePage: React.FC = () => {
     loadDocuments(base.id);
   };
 
-  const handleUpload = async (file: File) => {
-    if (!detailBase) return;
+  const handleUpload = async (file: File, kbId: string) => {
     try {
-      await knowledgeApi.uploadDocument(detailBase.id, file);
+      await knowledgeApi.uploadDocument(kbId, file);
       message.success(`${file.name} 上传成功，正在处理...`);
-      loadDocuments(detailBase.id);
+      if (detailBase?.id === kbId) {
+        loadDocuments(kbId);
+      }
+      loadBases();
     } catch {
       message.error('上传失败');
     }
@@ -164,9 +166,6 @@ const KnowledgePage: React.FC = () => {
       title: '名称',
       dataIndex: 'name',
       key: 'name',
-      render: (name: string, record: KnowledgeBase) => (
-        <a onClick={() => handleOpenDetail(record)}>{name}</a>
-      ),
     },
     {
       title: '描述',
@@ -192,9 +191,17 @@ const KnowledgePage: React.FC = () => {
       key: 'actions',
       width: 100,
       render: (_: unknown, record: KnowledgeBase) => (
-        <Popconfirm title="确定删除？会同时删除所有文档和向量数据" onConfirm={() => handleDelete(record.id)}>
-          <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-        </Popconfirm>
+        <Space>
+          <Button
+            type="text"
+            size="small"
+            icon={<EditOutlined />}
+            onClick={() => handleOpenDetail(record)}
+          />
+          <Popconfirm title="确定删除？会同时删除所有文档和向量数据" onConfirm={() => handleDelete(record.id)}>
+            <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+          </Popconfirm>
+        </Space>
       ),
     },
   ];
@@ -297,7 +304,7 @@ const KnowledgePage: React.FC = () => {
               size="small"
               extra={
                 <Upload
-                  beforeUpload={(file) => { handleUpload(file); return false; }}
+                  beforeUpload={(file) => { handleUpload(file, detailBase.id); return false; }}
                   showUploadList={false}
                   accept=".txt,.md,.csv,.json,.pdf,.docx"
                 >
@@ -343,8 +350,8 @@ const KnowledgePage: React.FC = () => {
                         title={
                           <Space>
                             <Tag>#{index + 1}</Tag>
-                            <Text type="secondary">{item.source}</Text>
-                            <Tag color="blue">相关度: {(item.score * 100).toFixed(1)}%</Tag>
+                            <Text type="secondary">{(item.metadata?.filename as string) || '未知来源'}</Text>
+                            <Tag color="blue">相似度: {(item.similarity * 100).toFixed(1)}%</Tag>
                           </Space>
                         }
                         description={

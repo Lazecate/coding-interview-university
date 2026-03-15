@@ -27,9 +27,12 @@ export interface KnowledgeDocument {
 }
 
 export interface SearchResult {
+  id: string;
   content: string;
-  source: string;
-  score: number;
+  metadata: Record<string, unknown>;
+  similarity: number;
+  rrfScore: number;
+  createdAt: string;
 }
 
 export const knowledgeApi = {

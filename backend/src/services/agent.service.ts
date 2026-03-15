@@ -31,7 +31,7 @@ export class AgentService {
         type: data.type,
         description: data.description,
         config: data.config as any,
-        status: 'created',
+        status: data.status || 'created',
         feishuAppId: data.feishuAppId,
         feishuAppSecret: data.feishuAppSecret,
         feishuBotEnabled: data.feishuBotEnabled,

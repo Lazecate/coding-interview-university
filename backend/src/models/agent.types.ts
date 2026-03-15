@@ -82,6 +82,7 @@ export interface CreateAgentRequest {
   type: AgentType;
   description?: string;
   config: AgentConfig;
+  status?: AgentStatus;
   feishuAppId?: string;
   feishuAppSecret?: string;
   feishuBotEnabled?: boolean;

@@ -456,7 +456,7 @@ ${JSON.stringify(props.outputSchema || {}, null, 2)}
   private formatFormMessage(props: Partial<ToolProperties>, missingProps: string[]): string {
     const getStatus = (field: string) => missingProps.includes(field) ? '⚠️ 需要补充' : '✅';
     
-    let form = FORM_TEMPLATE
+    const form = FORM_TEMPLATE
       .replace('{name}', (props.name as string) || '-')
       .replace('{nameStatus}', getStatus('name'))
       .replace('{displayName}', (props.displayName as string) || (props.name as string) || '-')
@@ -478,7 +478,7 @@ ${JSON.stringify(props.outputSchema || {}, null, 2)}
     
     try {
       let toolId = props.name;
-      let existingTool = await toolService.getById(toolId);
+      const existingTool = await toolService.getById(toolId);
       
       if (existingTool) {
         toolId = `${props.name}_${Date.now()}`;
@@ -726,7 +726,7 @@ ${userInput}
 
     try {
       let toolId = props.name;
-      let existingTool = await toolService.getById(toolId);
+      const existingTool = await toolService.getById(toolId);
       
       if (existingTool) {
         toolId = `${props.name}_${Date.now()}`;
@@ -968,7 +968,7 @@ return {
 请根据工具描述生成完整、可用的代码：`;
 
     try {
-      const { providerId, modelId, maxHistory: _, timeout } = await this.getProviderAndModel();
+      const { providerId, modelId, timeout } = await this.getProviderAndModel();
       console.log(`[ToolCreator] Calling LLM for code generation: provider=${providerId}, model=${modelId}, timeout=${timeout}`);
       
       const response = await llmService.chat(providerId, {
@@ -1060,12 +1060,6 @@ return {
       key.toLowerCase().includes('image') ||
       key.toLowerCase().includes('graph')
     );
-    const descriptionLower = (props.description || '').toLowerCase();
-    const isChartDescription = descriptionLower.includes('图表') || 
-                               descriptionLower.includes('chart') || 
-                               descriptionLower.includes('图片') ||
-                               descriptionLower.includes('image') ||
-                               descriptionLower.includes('可视化');
     
     const outputFields = Object.keys(outputProps).map(key => {
       const prop = (outputProps as any)[key];
@@ -1286,7 +1280,7 @@ def ${props.name.replace(/-/g, '_')}(input):
 请根据工具描述生成完整、可用的 Python 代码：`;
 
     try {
-      const { providerId, modelId, maxHistory: _, timeout } = await this.getProviderAndModel();
+      const { providerId, modelId, timeout } = await this.getProviderAndModel();
       console.log(`[ToolCreator] Calling LLM for Python code generation: provider=${providerId}, model=${modelId}`);
       
       const response = await llmService.chat(providerId, {

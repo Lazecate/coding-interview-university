@@ -6,3 +6,4 @@ export { toolApi } from './tool';
 export { skillApi } from './skill';
 export { globalMemoryApi } from './globalMemory';
 export { knowledgeApi } from './knowledge';
+export { authApi, userApi } from './auth';

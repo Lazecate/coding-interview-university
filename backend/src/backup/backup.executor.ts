@@ -123,11 +123,11 @@ export class BackupExecutor {
         stdio: ['ignore', 'pipe', 'pipe'],
       });
 
-      let stdout = '';
       let stderr = '';
 
       pgDump.stdout?.on('data', (data) => {
-        stdout += data.toString();
+        // 收集输出数据用于调试
+        void data.toString();
       });
 
       pgDump.stderr?.on('data', (data) => {

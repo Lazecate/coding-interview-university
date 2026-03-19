@@ -205,11 +205,11 @@ const BranchEditor: React.FC<BranchEditorProps> = ({ branches, defaultSteps, onC
     const values = branchStepForm.getFieldsValue();
     
     // 将 parameters JSON 字符串解析回对象
-    let parsedValues = { ...values };
+    const parsedValues = { ...values };
     if (values.parameters && typeof values.parameters === 'string') {
       try {
         parsedValues.parameters = JSON.parse(values.parameters);
-      } catch (e) {
+      } catch {
         parsedValues.parameters = values.parameters;
       }
     }
@@ -655,11 +655,11 @@ export const WorkflowEditor: React.FC<WorkflowEditorProps> = ({
     const values = await stepForm.validateFields();
     
     // 将 parameters JSON 字符串解析回对象
-    let parsedValues = { ...values };
+    const parsedValues = { ...values };
     if (values.parameters && typeof values.parameters === 'string') {
       try {
         parsedValues.parameters = JSON.parse(values.parameters);
-      } catch (e) {
+      } catch {
         parsedValues.parameters = values.parameters;
       }
     }

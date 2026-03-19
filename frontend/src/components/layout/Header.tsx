@@ -1,21 +1,28 @@
 /**
  * Header 组件
- * 顶部导航栏，包含 Logo、主题切换、用户信息
+ * 顶部导航栏
  */
-import React from 'react';
-import { Layout, Button, Space, Dropdown } from 'antd';
+import React, { useState } from 'react';
+import { Layout, Button, Dropdown, Space, Avatar, Typography, Menu } from 'antd';
 import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SunOutlined,
   MoonOutlined,
   UserOutlined,
+  LogoutOutlined,
+  TeamOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import { useAppStore } from '../../stores';
+import { useAuthStore } from '../../stores/authStore';
+import { useNavigate } from 'react-router-dom';
 import type { ThemeMode } from '../../styles/theme';
+import ChangePasswordModal from '../auth/ChangePasswordModal';
 
 const { Header: AntHeader } = Layout;
+const { Text } = Typography;
 
 const themeOptions: { key: ThemeMode; label: string; icon: React.ReactNode }[] = [
   { key: 'light', label: '亮色', icon: <SunOutlined /> },
@@ -29,6 +36,9 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ className }) => {
   const { theme, setTheme, sidebarCollapsed, toggleSidebar } = useAppStore();
+  const { user, clearAuth, isAdmin } = useAuthStore();
+  const navigate = useNavigate();
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
   const themeMenuItems: MenuProps['items'] = themeOptions.map((option) => ({
     key: option.key,
@@ -41,9 +51,57 @@ export const Header: React.FC<HeaderProps> = ({ className }) => {
     onClick: () => setTheme(option.key),
   }));
 
+  const handleLogout = () => {
+    clearAuth();
+    navigate('/login');
+  };
+
   const userMenuItems: MenuProps['items'] = [
-    { key: 'profile', label: '个人设置' },
-    { key: 'logout', label: '退出登录' },
+    {
+      key: 'user-info',
+      label: (
+        <div style={{ padding: '4px 0' }}>
+          <Text strong>{user?.displayName || user?.username}</Text>
+          <br />
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {user?.role === 'admin' ? '管理员' : '普通用户'}
+          </Text>
+        </div>
+      ),
+      disabled: true,
+    },
+    {
+      type: 'divider' as const,
+    },
+    {
+      key: 'change-password',
+      icon: <LockOutlined />,
+      label: '修改密码',
+      onClick: () => setPasswordModalOpen(true),
+    },
+    ...(isAdmin()
+      ? [
+          {
+            type: 'divider' as const,
+          },
+          {
+            key: 'users',
+            icon: <TeamOutlined />,
+            label: '用户管理',
+            onClick: () => navigate('/users'),
+          },
+        ]
+      : []),
+    {
+      type: 'divider' as const,
+    },
+    {
+      key: 'logout',
+      icon: <LogoutOutlined />,
+      label: '退出登录',
+      danger: true,
+      onClick: handleLogout,
+    },
   ];
 
   return (
@@ -64,7 +122,6 @@ export const Header: React.FC<HeaderProps> = ({ className }) => {
           icon={sidebarCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
           onClick={toggleSidebar}
         />
-        <span style={{ fontSize: 18, fontWeight: 600 }}>Utenon</span>
       </Space>
 
       <Space>
@@ -75,11 +132,21 @@ export const Header: React.FC<HeaderProps> = ({ className }) => {
         </Dropdown>
 
         <Dropdown menu={{ items: userMenuItems }} trigger={['click']}>
-          <Button type="text" icon={<UserOutlined />}>
-            用户
-          </Button>
+          <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Avatar
+              size="small"
+              icon={<UserOutlined />}
+              style={{ backgroundColor: user?.role === 'admin' ? '#f56a00' : '#1890ff' }}
+            />
+            <Text>{user?.displayName || user?.username}</Text>
+          </div>
         </Dropdown>
       </Space>
+
+      <ChangePasswordModal
+        open={passwordModalOpen}
+        onCancel={() => setPasswordModalOpen(false)}
+      />
     </AntHeader>
   );
 };

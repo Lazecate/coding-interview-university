@@ -10,7 +10,7 @@ import { TaskResult, NotifyBotTaskData } from '../queue/types.js';
 import { TASK_PROCESSING_CONFIG } from '../queue/config.js';
 import { chatService } from '../services/chat.service.js';
 import { updateTaskStatus, addTask } from '../queue/task.queue.js';
-import { FeishuBridge, feishuMessageBridge } from '../connectors/feishu/bridge.js';
+import { feishuMessageBridge } from '../connectors/feishu/bridge.js';
 import { parseWorkspace } from '../connectors/feishu/ws-client.js';
 import { prisma } from '../config/database.js';
 import type { FeishuBotConfig, FeishuMentionConfig } from '../connectors/feishu/types.js';
@@ -431,7 +431,6 @@ export class FeishuMessageTaskHandler extends BaseTaskHandler<FeishuMessageTaskD
           chatId,
           receiveId,
           receiveIdType,
-          feishuConfig,
           sessionId: currentSessionId,
         });
       }
@@ -537,10 +536,9 @@ export class FeishuMessageTaskHandler extends BaseTaskHandler<FeishuMessageTaskD
     chatId: string;
     receiveId: string;
     receiveIdType: 'open_id' | 'chat_id';
-    feishuConfig: FeishuBotConfig;
     sessionId?: string;
   }): Promise<void> {
-    const { sourceAgentId, notifyBotIds, fullResponse, chatId, receiveId, receiveIdType, feishuConfig, sessionId } = params;
+    const { sourceAgentId, notifyBotIds, fullResponse, chatId, receiveId, receiveIdType, sessionId } = params;
 
     console.log(`[FeishuMessageTaskHandler] ========== notifyBots 开始 ==========`);
     console.log(`[FeishuMessageTaskHandler] 参数详情:`);
@@ -720,7 +718,7 @@ export class NotifyBotTaskHandler extends BaseTaskHandler<NotifyBotTaskData> {
    * 将源 Agent 的响应作为输入，调用目标 Agent 进行处理
    */
   private async processNotifyBot(data: NotifyBotTaskData): Promise<TaskResult> {
-    const { targetAgentId, sourceAgentId, message, chatId, receiveId, receiveIdType, feishuConfig, sessionId, targetAgentMention } = data;
+    const { targetAgentId, sourceAgentId, message, chatId, receiveId, receiveIdType, feishuConfig, targetAgentMention } = data;
 
     console.log(`[NotifyBotTaskHandler] 开始调用目标 Agent...`);
     console.log(`  - 目标 Agent ID: ${targetAgentId}`);

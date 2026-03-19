@@ -43,6 +43,20 @@ const buildQueryString = (params?: Record<string, string | number | boolean>): s
   return `?${searchParams.toString()}`;
 };
 
+const getAuthToken = (): string | null => {
+  const stored = localStorage.getItem('utenon-auth');
+  if (stored) {
+    try {
+      const parsed = JSON.parse(stored);
+      return parsed.state?.token || null;
+    } catch {
+      localStorage.removeItem('utenon-auth');
+      return null;
+    }
+  }
+  return null;
+};
+
 const request = async <T>(
   endpoint: string,
   config: RequestConfig = {}
@@ -55,11 +69,14 @@ const request = async <T>(
   const hasBody = init.body !== undefined && init.body !== null;
   const isFormData = init.body instanceof FormData;
 
+  const token = getAuthToken();
+
   const response = await fetch(url, {
     ...init,
     signal: controller.signal,
     headers: {
       ...(hasBody && !isFormData ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       ...init.headers,
     },
   });

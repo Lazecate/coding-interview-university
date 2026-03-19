@@ -15,6 +15,8 @@ import { feishuRoutes } from './api/routes/feishu.js';
 import { backupRoutes } from './api/routes/backup.js';
 import { globalMemoryRoutes } from './api/routes/global-memory.js';
 import { knowledgeRoutes } from './api/routes/knowledge.js';
+import { authRoutes } from './api/routes/auth.js';
+import { userRoutes } from './api/routes/user.js';
 import { registerBuiltinTools } from './executors/builtin/index.js';
 import { toolRegistry } from './executors/tool.registry.js';
 import path from 'path';
@@ -83,6 +85,8 @@ export async function createApp() {
   await app.register(backupRoutes);
   await app.register(globalMemoryRoutes);
   await app.register(knowledgeRoutes);
+  await app.register(authRoutes);
+  await app.register(userRoutes);
 
   registerBuiltinTools();
   await toolRegistry.loadAllActive();

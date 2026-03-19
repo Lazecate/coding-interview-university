@@ -4,7 +4,6 @@ import { toolService } from '../services/tool.service.js';
 import { BuiltinExecutor } from './builtin.executor.js';
 import { PluginExecutor } from './plugin.executor.js';
 import { PythonExecutor } from './python.executor.js';
-import { JavaScriptExecutor } from './javascript.executor.js';
 import { prisma } from '../config/database.js';
 
 /**

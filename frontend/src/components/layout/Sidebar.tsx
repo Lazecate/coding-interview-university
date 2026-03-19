@@ -10,48 +10,81 @@ import {
   ThunderboltOutlined,
   SettingOutlined,
   DatabaseOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '../../stores';
+import { useAuthStore } from '../../stores/authStore';
+import type { ResourceType } from '../../types/user';
 
 const { Sider } = Layout;
 
-const menuItems = [
-  {
-    key: '/agents',
-    icon: <RobotOutlined />,
-    label: 'Agent 管理',
-  },
-  {
-    key: '/tools',
-    icon: <ToolOutlined />,
-    label: '工具管理',
-  },
-  {
-    key: '/skills',
-    icon: <ThunderboltOutlined />,
-    label: '技能管理',
-  },
-  {
-    key: '/knowledge',
-    icon: <DatabaseOutlined />,
-    label: '知识库',
-  },
-  {
-    key: '/settings',
-    icon: <SettingOutlined />,
-    label: '服务设置',
-  },
-];
-
 interface SidebarProps {
   className?: string;
+}
+
+interface MenuItem {
+  key: string;
+  icon: React.ReactNode;
+  label: string;
+  resource?: ResourceType;
+  requireAdmin?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ className }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { sidebarCollapsed, theme } = useAppStore();
+  const { isAdmin, hasPermission } = useAuthStore();
+
+  const allMenuItems: MenuItem[] = [
+    {
+      key: '/agents',
+      icon: <RobotOutlined />,
+      label: 'Agent 管理',
+      resource: 'agents',
+    },
+    {
+      key: '/tools',
+      icon: <ToolOutlined />,
+      label: '工具管理',
+      resource: 'tools',
+    },
+    {
+      key: '/skills',
+      icon: <ThunderboltOutlined />,
+      label: '技能管理',
+      resource: 'skills',
+    },
+    {
+      key: '/knowledge',
+      icon: <DatabaseOutlined />,
+      label: '知识库',
+      resource: 'knowledge',
+    },
+    {
+      key: '/settings',
+      icon: <SettingOutlined />,
+      label: '服务设置',
+      requireAdmin: true,
+    },
+    {
+      key: '/users',
+      icon: <TeamOutlined />,
+      label: '用户管理',
+      requireAdmin: true,
+    },
+  ];
+
+  const menuItems = allMenuItems.filter((item) => {
+    if (item.requireAdmin) {
+      return isAdmin();
+    }
+    if (item.resource) {
+      return hasPermission(item.resource, 'view');
+    }
+    return true;
+  });
 
   const handleMenuClick = ({ key }: { key: string }) => {
     navigate(key);
@@ -82,7 +115,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className }) => {
         selectedKeys={[getSelectedKey()]}
         items={menuItems}
         onClick={handleMenuClick}
-        style={{ height: '100%', borderRight: 0 }}
+        style={{ borderRight: 0 }}
         theme={theme === 'dark' ? 'dark' : 'light'}
       />
     </Sider>

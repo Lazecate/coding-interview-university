@@ -1,8 +1,7 @@
 import { BaseExecutor } from './base.executor.js';
-import type { ToolExecutionResult, ToolDefinition } from '../models/tool.types.js';
+import type { ToolExecutionResult } from '../models/tool.types.js';
 import { toolRegistry } from './tool.registry.js';
 import { readFile } from 'fs/promises';
-import path from 'path';
 
 /**
  * Plugin 执行器

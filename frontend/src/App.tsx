@@ -11,23 +11,107 @@ import { ToolCreatorPage } from './pages/ToolCreatorPage';
 import { ToolDetailPage } from './pages/ToolDetailPage';
 import { ToolTestPage } from './pages/ToolTestPage';
 import KnowledgePage from './pages/KnowledgePage';
+import LoginPage from './pages/LoginPage';
+import UserPage from './pages/UserPage';
+import ProtectedRoute from './components/auth/ProtectedRoute';
 
 const App: React.FC = () => {
   return (
-    <Container>
-      <Routes>
-        <Route path="/" element={<Navigate to="/agents" replace />} />
-        <Route path="/agents" element={<AgentPage />} />
-        <Route path="/agent/:id" element={<AgentViewPage />} />
-        <Route path="/tools" element={<ToolPage />} />
-        <Route path="/tools/creator" element={<ToolCreatorPage />} />
-        <Route path="/tools/:id" element={<ToolDetailPage />} />
-        <Route path="/tools/:id/test" element={<ToolTestPage />} />
-        <Route path="/skills" element={<SkillPage />} />
-        <Route path="/knowledge" element={<KnowledgePage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-      </Routes>
-    </Container>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/*"
+        element={
+          <ProtectedRoute>
+            <Container>
+              <Routes>
+                <Route path="/" element={<Navigate to="/agents" replace />} />
+                <Route 
+                  path="/agents" 
+                  element={
+                    <ProtectedRoute resource="agents" action="view">
+                      <AgentPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route 
+                  path="/agent/:id" 
+                  element={
+                    <ProtectedRoute resource="agent-detail" action="use">
+                      <AgentViewPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route 
+                  path="/tools" 
+                  element={
+                    <ProtectedRoute resource="tools" action="view">
+                      <ToolPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route 
+                  path="/tools/creator" 
+                  element={
+                    <ProtectedRoute resource="tools" action="edit">
+                      <ToolCreatorPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route 
+                  path="/tools/:id" 
+                  element={
+                    <ProtectedRoute resource="tools" action="view">
+                      <ToolDetailPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route 
+                  path="/tools/:id/test" 
+                  element={
+                    <ProtectedRoute resource="tools" action="use">
+                      <ToolTestPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route 
+                  path="/skills" 
+                  element={
+                    <ProtectedRoute resource="skills" action="view">
+                      <SkillPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route 
+                  path="/knowledge" 
+                  element={
+                    <ProtectedRoute resource="knowledge" action="view">
+                      <KnowledgePage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route 
+                  path="/settings" 
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <SettingsPage />
+                    </ProtectedRoute>
+                  } 
+                />
+                <Route
+                  path="/users"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <UserPage />
+                    </ProtectedRoute>
+                  }
+                />
+              </Routes>
+            </Container>
+          </ProtectedRoute>
+        }
+      />
+    </Routes>
   );
 };
 

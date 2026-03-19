@@ -8,6 +8,7 @@ import path from 'path';
 import { backupExecutor } from '../../backup/backup.executor.js';
 import { backupStorage } from '../../backup/backup.storage.js';
 import { getBackupConfig } from '../../backup/backup.config.js';
+import type { BackupStrategy, BackupStatus } from '../../backup/backup.types.js';
 
 /**
  * 注册备份管理路由
@@ -78,9 +79,9 @@ export async function backupRoutes(app: FastifyInstance) {
     }
 
     const result = await backupStorage.listMetadata({
-      type: query.type,
-      strategy: query.strategy,
-      status: query.status,
+      type: query.type as 'full' | undefined,
+      strategy: query.strategy as BackupStrategy | undefined,
+      status: query.status as BackupStatus | undefined,
       limit,
       offset,
     });

@@ -37,6 +37,7 @@ import { useNavigate } from 'react-router-dom';
 import { agentApi, toolApi, skillApi, knowledgeApi } from '../api';
 import httpClient from '../api/client';
 import { MarkdownEditor } from '../components/ui/MarkdownEditor';
+import { useAuthStore } from '../stores/authStore';
 import type {
   Agent,
   AgentType,
@@ -106,6 +107,7 @@ const adapterLabels: Record<UIAdapterType, string> = {
 const AgentPage: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { hasPermission, isAdmin } = useAuthStore();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
   const [form] = Form.useForm();
@@ -116,6 +118,8 @@ const AgentPage: React.FC = () => {
   const [feishuBotEnabled, setFeishuBotEnabled] = useState(false);
   const [mentionEnabled, setMentionEnabled] = useState(false);
   const [hasModelTabChanges, setHasModelTabChanges] = useState(false);
+
+  const canEdit = isAdmin() || hasPermission('agents', 'edit');
 
   const { data: agents, isLoading } = useQuery({
     queryKey: ['agents'],
@@ -323,7 +327,7 @@ const AgentPage: React.FC = () => {
     console.log('[AgentPage] Submitting with model config:', modelConfig);
     
     // 编辑时保留已有配置，只更新修改的部分
-    const existingConfig = editingAgent?.config as any;
+    const existingConfig = editingAgent?.config;
     
     const config = {
       // 合并 model 配置（只有当用户实际修改了 LLM 配置时才更新）
@@ -512,7 +516,7 @@ const AgentPage: React.FC = () => {
                 {adapter === 'api' ? '调用示例' : '配置说明'}
               </Button>
             )}
-            {!record.isSystem && (
+            {!record.isSystem && canEdit && (
               <>
                 <Button
                   type="text"
@@ -529,7 +533,7 @@ const AgentPage: React.FC = () => {
                 </Popconfirm>
               </>
             )}
-            {record.isSystem && record.editable?.model && (
+            {record.isSystem && record.editable?.model && canEdit && (
               <Button
                 type="text"
                 size="small"
@@ -1069,9 +1073,11 @@ console.log('Session:', session);`}
   return (
     <Card>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
-          创建 Agent
-        </Button>
+        {canEdit && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
+            创建 Agent
+          </Button>
+        )}
       </Space>
 
       <Table

@@ -1,5 +1,5 @@
 import { BaseExecutor } from './base.executor.js';
-import type { ToolExecutionResult, ToolDefinition } from '../models/tool.types.js';
+import type { ToolExecutionResult } from '../models/tool.types.js';
 import { toolService } from '../services/tool.service.js';
 import path from 'path';
 import fs from 'fs';
@@ -126,7 +126,7 @@ import platform
 
 # 配置中文字体支持（用于 matplotlib 图表）
 def _setup_chinese_font():
-    \"\"\"配置 matplotlib 支持中文\"\"\"
+    """配置 matplotlib 支持中文"""
     try:
         import matplotlib
         import matplotlib.pyplot as plt

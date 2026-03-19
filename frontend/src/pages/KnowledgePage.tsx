@@ -28,6 +28,7 @@ import {
   FileTextOutlined,
 } from '@ant-design/icons';
 import { knowledgeApi } from '../api/endpoints/knowledge';
+import { useAuthStore } from '../stores/authStore';
 import type { KnowledgeBase, KnowledgeDocument, SearchResult } from '../api/endpoints/knowledge';
 
 const { Title, Text, Paragraph } = Typography;
@@ -48,6 +49,9 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 const KnowledgePage: React.FC = () => {
+  const { hasPermission, isAdmin } = useAuthStore();
+  const canEdit = isAdmin() || hasPermission('knowledge', 'edit');
+  
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -192,15 +196,19 @@ const KnowledgePage: React.FC = () => {
       width: 100,
       render: (_: unknown, record: KnowledgeBase) => (
         <Space>
-          <Button
-            type="text"
-            size="small"
-            icon={<EditOutlined />}
-            onClick={() => handleOpenDetail(record)}
-          />
-          <Popconfirm title="确定删除？会同时删除所有文档和向量数据" onConfirm={() => handleDelete(record.id)}>
-            <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          {canEdit && (
+            <>
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => handleOpenDetail(record)}
+              />
+              <Popconfirm title="确定删除？会同时删除所有文档和向量数据" onConfirm={() => handleDelete(record.id)}>
+                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </>
+          )}
         </Space>
       ),
     },
@@ -242,9 +250,11 @@ const KnowledgePage: React.FC = () => {
       key: 'actions',
       width: 80,
       render: (_: unknown, record: KnowledgeDocument) => (
-        <Popconfirm title="确定删除？" onConfirm={() => handleDeleteDoc(record.id)}>
-          <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-        </Popconfirm>
+        canEdit ? (
+          <Popconfirm title="确定删除？" onConfirm={() => handleDeleteDoc(record.id)}>
+            <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+          </Popconfirm>
+        ) : null
       ),
     },
   ];
@@ -258,9 +268,11 @@ const KnowledgePage: React.FC = () => {
 
       <Card>
         <Space style={{ marginBottom: 16 }}>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            创建知识库
-          </Button>
+          {canEdit && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+              创建知识库
+            </Button>
+          )}
         </Space>
 
         <Table
@@ -303,13 +315,15 @@ const KnowledgePage: React.FC = () => {
               title="文档"
               size="small"
               extra={
-                <Upload
-                  beforeUpload={(file) => { handleUpload(file, detailBase.id); return false; }}
-                  showUploadList={false}
-                  accept=".txt,.md,.csv,.json,.pdf,.docx"
-                >
-                  <Button icon={<UploadOutlined />} size="small">上传文档</Button>
-                </Upload>
+                canEdit && (
+                  <Upload
+                    beforeUpload={(file) => { handleUpload(file, detailBase.id); return false; }}
+                    showUploadList={false}
+                    accept=".txt,.md,.csv,.json,.pdf,.docx"
+                  >
+                    <Button icon={<UploadOutlined />} size="small">上传文档</Button>
+                  </Upload>
+                )
               }
             >
               <Table

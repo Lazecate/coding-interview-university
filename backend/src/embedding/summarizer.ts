@@ -16,7 +16,7 @@ interface MessageForSummary {
  */
 export async function summarizeConversation(
   messages: MessageForSummary[],
-  agentId?: string,
+  _agentId?: string,
 ): Promise<string> {
   // 获取默认 LLM provider
   const defaultProvider = await prisma.lLMProvider.findFirst({

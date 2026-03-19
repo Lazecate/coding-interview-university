@@ -27,6 +27,7 @@ import {
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { skillApi, toolApi } from '../api';
+import { useAuthStore } from '../stores/authStore';
 import { JsonEditor } from '../components/ui/JsonEditor';
 import { WorkflowEditor } from '../components/workflow/WorkflowEditor';
 import type {
@@ -64,6 +65,9 @@ const defaultWorkflow: Workflow = {
 
 const SkillPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const { hasPermission, isAdmin } = useAuthStore();
+  const canEdit = isAdmin() || hasPermission('skills', 'edit');
+  
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState<Skill | null>(null);
   const [form] = Form.useForm();
@@ -269,18 +273,22 @@ const SkillPage: React.FC = () => {
       key: 'action',
       render: (_: unknown, record: Skill) => (
         <Space>
-          <Button
-            type="text"
-            icon={<EditOutlined />}
-            onClick={() => handleEdit(record)}
-          />
-          <Popconfirm
-            title="确定删除?"
-            description="删除后无法恢复"
-            onConfirm={() => deleteMutation.mutate(record.id)}
-          >
-            <Button type="text" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          {canEdit && (
+            <>
+              <Button
+                type="text"
+                icon={<EditOutlined />}
+                onClick={() => handleEdit(record)}
+              />
+              <Popconfirm
+                title="确定删除?"
+                description="删除后无法恢复"
+                onConfirm={() => deleteMutation.mutate(record.id)}
+              >
+                <Button type="text" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </>
+          )}
         </Space>
       ),
     },
@@ -392,9 +400,11 @@ const SkillPage: React.FC = () => {
   return (
     <Card>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
-          创建技能
-        </Button>
+        {canEdit && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
+            创建技能
+          </Button>
+        )}
       </Space>
 
       <Table

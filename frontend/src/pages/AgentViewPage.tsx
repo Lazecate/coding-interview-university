@@ -148,11 +148,11 @@ export const AgentViewPage: React.FC = () => {
       
       console.log('[AgentViewPage] Loaded messages:', loadedMessages.length);
       
-      const formattedMessages = loadedMessages.map((msg: any) => ({
+      const formattedMessages = loadedMessages.map((msg) => ({
         id: msg.id,
         role: msg.role,
         content: msg.content,
-        timestamp: new Date(msg.createdAt || msg.timestamp),
+        timestamp: new Date(msg.timestamp),
       }));
       
       setMessages(formattedMessages);
@@ -179,11 +179,11 @@ export const AgentViewPage: React.FC = () => {
       agentId: agent?.id,
       areEqual: id === agent?.id,
       filesCount: files?.length,
-      filesDetail: files?.map(f => ({ name: f.name, uid: f.uid, hasOriginFileObj: !!(f as any).originFileObj })),
+      filesDetail: files?.map(f => ({ name: f.name, uid: f.uid, hasOriginFileObj: !!f.originFileObj })),
     });
     
     // 处理文件上传
-    let uploadedFiles: Array<{ name: string; path: string }> = [];
+    const uploadedFiles: Array<{ name: string; path: string }> = [];
     if (files && files.length > 0) {
       setAgentState({ status: 'streaming' });
       setStreamingContent('正在上传文件...');
@@ -191,7 +191,7 @@ export const AgentViewPage: React.FC = () => {
       for (const file of files) {
         const formData = new FormData();
         // 使用 originFileObj 获取真实的 File 对象
-        const realFile: File | undefined = (file as any).originFileObj || file;
+        const realFile = file.originFileObj as File | undefined;
         
         if (!realFile) {
           console.error('[AgentViewPage] No valid file object for:', file.name);

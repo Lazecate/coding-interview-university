@@ -27,6 +27,7 @@ import {
 } from '@ant-design/icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toolApi } from '../api';
+import { useAuthStore } from '../stores/authStore';
 
 const { Title, Text } = Typography;
 
@@ -52,6 +53,10 @@ export const ToolDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { hasPermission, isAdmin } = useAuthStore();
+
+  const canEdit = isAdmin() || hasPermission('tools', 'edit');
+  const canUse = isAdmin() || hasPermission('tools', 'use');
 
   const { data: tool, isLoading, error } = useQuery({
     queryKey: ['tool', id],
@@ -138,14 +143,16 @@ export const ToolDetailPage: React.FC = () => {
             {(tool as any).isBuiltin && <Tag color="green">内置</Tag>}
           </Space>
           <Space>
-            <Button
-              type="primary"
-              icon={<PlayCircleOutlined />}
-              onClick={() => navigate(`/tools/${id}/test`)}
-            >
-              测试工具
-            </Button>
-            {!(tool as any).isBuiltin && (
+            {canUse && (
+              <Button
+                type="primary"
+                icon={<PlayCircleOutlined />}
+                onClick={() => navigate(`/tools/${id}/test`)}
+              >
+                测试工具
+              </Button>
+            )}
+            {!(tool as any).isBuiltin && canEdit && (
               <>
                 <Button icon={<EditOutlined />}>
                   编辑

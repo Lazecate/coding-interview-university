@@ -251,3 +251,55 @@ model SystemConfig {
 
   @@map("system_configs")
 }
+
+model Embedding {
+  id             String   @id @default(uuid())
+  agentId        String?  @map("agent_id")
+  knowledgeBaseId String? @map("knowledge_base_id")
+  sourceType     String   @map("source_type")
+  sourceId       String?  @map("source_id")
+  chunkIndex     Int      @default(0) @map("chunk_index")
+  content        String
+  embedding      Unsupported("vector(768)")?
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([sourceType])
+  @@index([agentId])
+  @@index([knowledgeBaseId])
+  @@index([createdAt])
+  @@map("embeddings")
+}
+
+model User {
+  id            String           @id @default(cuid())
+  username      String           @unique @db.VarChar(50)
+  password      String           @db.VarChar(255)
+  email         String?          @unique @db.VarChar(255)
+  displayName   String?          @db.VarChar(100)
+  role          String           @default("user") @db.VarChar(20)
+  status        String           @default("active") @db.VarChar(20)
+  lastLoginAt   DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  permissions   UserPermission[]
+
+  @@index([username])
+  @@index([role])
+  @@index([status])
+  @@map("users")
+}
+
+model UserPermission {
+  id        String   @id @default(cuid())
+  userId    String
+  resource  String
+  action    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, resource, action])
+  @@index([userId])
+  @@index([resource])
+  @@map("user_permissions")
+}

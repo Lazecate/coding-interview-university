@@ -25,6 +25,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toolApi } from '../api';
+import { useAuthStore } from '../stores/authStore';
 import type { Tool } from '../types';
 
 const { Title, Text } = Typography;
@@ -50,6 +51,10 @@ const categoryLabels: Record<string, string> = {
 const ToolPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { hasPermission, isAdmin } = useAuthStore();
+
+  const canEdit = isAdmin() || hasPermission('tools', 'edit');
+  const canUse = isAdmin() || hasPermission('tools', 'use');
 
   const { data: tools, isLoading } = useQuery({
     queryKey: ['tools'],
@@ -154,15 +159,17 @@ const ToolPage: React.FC = () => {
           >
             详情
           </Button>
-          <Button
-            type="text"
-            size="small"
-            icon={<PlayCircleOutlined />}
-            onClick={() => navigate(`/tools/${record.id}/test`)}
-          >
-            测试
-          </Button>
-          {!(record as any).isBuiltin && (
+          {canUse && (
+            <Button
+              type="text"
+              size="small"
+              icon={<PlayCircleOutlined />}
+              onClick={() => navigate(`/tools/${record.id}/test`)}
+            >
+              测试
+            </Button>
+          )}
+          {!(record as any).isBuiltin && canEdit && (
             <Popconfirm
               title="确定删除?"
               description="删除后无法恢复"
